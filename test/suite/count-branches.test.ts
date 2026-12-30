@@ -1,12 +1,36 @@
 import * as assert from "assert";
-import { countUncoveredBranches } from "../../src/count-branches";
+import { countBranches } from "../../src/count-branches";
 import { parseLcov } from "../../src/parse-lcov";
 import { record } from "./helpers";
 
-suite("countUncoveredBranches", () => {
+suite("countBranches", () => {
   /** The number of uncovered branches by line, according to one or more reports. */
   const count = (...reports: string[]) =>
-    Object.fromEntries(countUncoveredBranches(reports.flatMap(parseLcov)));
+    Object.fromEntries(
+      Array.from(countBranches(reports.flatMap(parseLcov)))
+        .map(([line, { found, hit }]) => [line, found - hit])
+        .filter(([, uncovered]) => uncovered),
+    );
+
+  test("counts the branches of each line and the ones that were taken", () => {
+    const hits = { 1: 1, 2: 1, 3: 0 };
+    const branches = ["1,0,0,2", "1,0,1,0", "2,1,0,1", "2,1,1,1", "3,2,0,-"];
+    const reports = [
+      record("a.ts", hits, branches),
+      record("a.ts", hits, ["2,7,0,1"]), // from a tool that lists fewer branches
+      record("a.ts", hits, ["9,8,0,1"]), // and from one that lists none on line 2
+    ];
+    for (const report of [reports, reports.reverse()]) {
+      assert.deepStrictEqual(countBranches(report.flatMap(parseLcov)).get(2), {
+        found: 2,
+        hit: 2,
+      });
+    }
+    assert.deepStrictEqual(Array.from(countBranches(parseLcov(reports[2]))), [
+      [1, { found: 2, hit: 1 }],
+      [2, { found: 2, hit: 2 }],
+    ]);
+  });
 
   test("adds up the reports of one tool", () => {
     const branches = (...taken: string[]) =>

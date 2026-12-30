@@ -1,13 +1,20 @@
 import * as assert from "assert";
 import { mkdir, readFile, rename, rm, writeFile } from "fs/promises";
-import { dirname, join, sep } from "path";
+import { dirname, join, relative, sep } from "path";
 import {
+  CancellationToken,
   ConfigurationTarget,
   DecorationOptions,
   Event,
+  FileCoverage,
   languages,
   OutputChannel,
+  Range,
   RelativePattern,
+  StatementCoverage,
+  TestRun,
+  TestRunRequest,
+  tests,
   TextEditor,
   TextEditorDecorationType,
   Uri,
@@ -245,6 +252,98 @@ export function recordHighlights() {
     Object.defineProperty(window, "visibleTextEditors", original);
   });
   return (file: Uri) => highlights.get(file.toString());
+}
+
+/**
+ * Records the test runs that VS Code gets to show the coverage of, until restoreFiles() is
+ * called. It has no API to ask for the coverage it shows.
+ */
+export function recordTestRuns() {
+  interface RecordedRun {
+    run: TestRun;
+    request: TestRunRequest;
+    persist?: boolean;
+    files: Map<string, FileCoverage>;
+  }
+  const endedRuns: RecordedRun[] = [];
+  const controllers = new Set<string>();
+  const original = tests.createTestController;
+  tests.createTestController = (id, label) => {
+    const controller = original(id, label);
+    controllers.add(id);
+    const { createTestRun, dispose } = controller;
+    controller.createTestRun = (request, name, persist) => {
+      assert.ok(controllers.has(id), "the controller is already disposed");
+      const run = createTestRun.call(controller, request, name, persist);
+      const files = new Map<string, FileCoverage>();
+      return {
+        ...run,
+        addCoverage(coverage) {
+          files.set(relative(root, coverage.uri.fsPath), coverage);
+          run.addCoverage(coverage);
+        },
+        end() {
+          run.end();
+          endedRuns.push({ run, request, persist, files });
+        },
+      };
+    };
+    controller.dispose = () => {
+      controllers.delete(id);
+      dispose.call(controller);
+    };
+    return controller;
+  };
+  undoChanges.push(async () => {
+    tests.createTestController = original;
+  });
+
+  const lastRun = () => endedRuns[endedRuns.length - 1];
+  return {
+    controllers,
+    endedRuns,
+
+    /** The covered lines of each file in the last run, like "3 of 4". */
+    files: () =>
+      Object.fromEntries(
+        Array.from(lastRun()?.files ?? [], ([file, { statementCoverage }]) => [
+          file,
+          `${statementCoverage.covered} of ${statementCoverage.total}`,
+        ]),
+      ),
+
+    /** How often each line of a file ran, and how many of its branches were taken. */
+    async lines(file: string) {
+      const { run, request, files } = lastRun();
+      const details = await request.profile!.loadDetailedCoverage!(
+        run,
+        files.get(file)!,
+        {} as CancellationToken,
+      );
+      return Object.fromEntries(
+        (details as StatementCoverage[]).map(
+          ({ location, executed, branches }) => {
+            const taken = branches.filter((branch) => branch.executed);
+            return [
+              (location as Range).start.line + 1,
+              branches.length
+                ? `${executed}, ${taken.length} of ${branches.length} branches`
+                : `${executed}`,
+            ];
+          },
+        ),
+      );
+    },
+  };
+}
+
+/** Pretends that VS Code started this many seconds ago, until restoreFiles() is called. */
+export function pretendUptime(seconds: number) {
+  const original = process.uptime;
+  process.uptime = () => seconds;
+  undoChanges.push(async () => {
+    process.uptime = original;
+  });
 }
 
 /** Resolves the next time the event fires. */

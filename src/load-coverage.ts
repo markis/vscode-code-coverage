@@ -2,7 +2,7 @@ import { existsSync, promises as fs } from "fs";
 import { isAbsolute, join, relative, sep } from "path";
 import { RelativePattern, Uri, workspace, WorkspaceFolder } from "vscode";
 import { findBaseDir } from "./base-dir";
-import { countUncoveredBranches } from "./count-branches";
+import { countBranches } from "./count-branches";
 import { Coverage } from "./coverage-info";
 import { createExcludeFilter } from "./exclude";
 import { LcovRecord, parseLcov } from "./parse-lcov";
@@ -101,7 +101,7 @@ export async function loadCoverage(
     const hit = details.filter((line) => line.hit > 0).length;
     coverageByFile.set(file, {
       lines: { found: details.length, hit, details },
-      uncoveredBranches: countUncoveredBranches(records),
+      branches: countBranches(records),
       reportedAt,
     });
   });

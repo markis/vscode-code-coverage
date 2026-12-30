@@ -1,17 +1,21 @@
-import { BranchCoverageInfo, LineCoverageInfo } from "./coverage-info";
+import {
+  BranchCounts,
+  BranchCoverageInfo,
+  LineCoverageInfo,
+} from "./coverage-info";
 import { LcovRecord } from "./parse-lcov";
 
 /**
- * Counts the branches that weren't taken on each line, from the results of a file in one or
- * more reports. Lines without any are left out.
+ * Counts the branches of each line that ran, and how many of them were taken, from the results
+ * of a file in one or more reports.
  *
  * Reports from the same tool usually have the same branches on a line, so they are added up.
  * Other tools use different ids, and tools based on V8 even do so in each run. Which branches
  * are the same isn't known then, so the report with the fewest uncovered ones counts.
  */
-export function countUncoveredBranches(
+export function countBranches(
   records: LcovRecord[],
-): Map<number, number> {
+): Map<number, BranchCounts> {
   const branchLines = new Set<number>();
   for (const { branches } of records) {
     for (const { line } of branches) branchLines.add(line);
@@ -33,16 +37,17 @@ export function countUncoveredBranches(
     });
   }
 
-  const counts = new Map<number, number>();
+  const countsByLine = new Map<number, BranchCounts>();
   takenByLine.forEach((takenByIds, line) => {
-    const uncovered = Array.from(
-      takenByIds.values(),
-      (taken) => taken.filter((hit) => hit === 0).length,
+    const [counts] = Array.from(takenByIds.values(), (taken) => ({
+      found: taken.length,
+      hit: taken.filter((hit) => hit > 0).length,
+    })).sort(
+      (a, b) => a.found - a.hit - (b.found - b.hit) || b.found - a.found,
     );
-    const count = uncovered.length ? Math.min(...uncovered) : 0;
-    if (count) counts.set(line, count);
+    if (counts?.found) countsByLine.set(line, counts);
   });
-  return counts;
+  return countsByLine;
 }
 
 /** The branches of the lines that ran, by line number. Many lines have none. */

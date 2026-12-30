@@ -12,9 +12,11 @@ export const CONFIG_OPTION_COVERAGE_THRESHOLD = "coverageThreshold";
 export const CONFIG_OPTION_SHOW_DECORATIONS = "enableDecorations";
 export const CONFIG_OPTION_BRANCH_COVERAGE = "enableBranchCoverage";
 export const CONFIG_OPTION_EXCLUDE = "exclude"; // each workspace folder can have its own
+export const CONFIG_OPTION_SHOW_RESULTS_IN = "showResultsIn";
 
 export const DEFAULT_SEARCH_CRITERIA = "coverage/lcov*.info";
 export const DEFAULT_CODE_COVERAGE_THRESHOLD = 80;
+export const DEFAULT_SHOW_RESULTS_IN = "problems";
 
 export class ExtensionConfiguration extends Disposable {
   private readonly _onConfigOptionUpdated = new EventEmitter<string>();
@@ -24,6 +26,7 @@ export class ExtensionConfiguration extends Disposable {
   private _coverageThreshold = 0;
   private _showDecorations = false;
   private _enableBranchCoverage = true;
+  private _showResultsIn = DEFAULT_SHOW_RESULTS_IN;
 
   constructor(config: WorkspaceConfiguration) {
     // use dummy function for callOnDispose since dispose() will be overrided
@@ -47,6 +50,10 @@ export class ExtensionConfiguration extends Disposable {
 
     this.showDecorations = config.get(CONFIG_OPTION_SHOW_DECORATIONS, false);
     this.enableBranchCoverage = config.get(CONFIG_OPTION_BRANCH_COVERAGE, true);
+    this.showResultsIn = config.get(
+      CONFIG_OPTION_SHOW_RESULTS_IN,
+      DEFAULT_SHOW_RESULTS_IN,
+    );
   }
 
   public override dispose(): void {
@@ -87,6 +94,16 @@ export class ExtensionConfiguration extends Disposable {
   set enableBranchCoverage(value: boolean) {
     this._checkDisposed();
     this._enableBranchCoverage = value;
+  }
+
+  /** Either "problems", "testCoverage" or "both" */
+  get showResultsIn() {
+    this._checkDisposed();
+    return this._showResultsIn;
+  }
+  set showResultsIn(value: string) {
+    this._checkDisposed();
+    this._showResultsIn = value;
   }
 
   get searchCriteria() {
@@ -149,6 +166,14 @@ export class ExtensionConfiguration extends Disposable {
     }
     if (this._hasBeenUpdated(evtSrc, CONFIG_OPTION_EXCLUDE)) {
       this._onConfigOptionUpdated.fire(CONFIG_OPTION_EXCLUDE);
+    }
+    if (this._hasBeenUpdated(evtSrc, CONFIG_OPTION_SHOW_RESULTS_IN)) {
+      this.showResultsIn = latestSnapshot.get(
+        CONFIG_OPTION_SHOW_RESULTS_IN,
+        this.showResultsIn,
+      );
+
+      this._onConfigOptionUpdated.fire(CONFIG_OPTION_SHOW_RESULTS_IN);
     }
   }
 

@@ -32,10 +32,27 @@ To start using Code Coverage, follow these simple steps:
 | --- | --- | --- |
 | `markiscodecoverage.searchCriteria` | `coverage/lcov*.info` | Glob pattern for the lcov reports, relative to each workspace folder. |
 | `markiscodecoverage.exclude` | `{}` | Files and folders to leave out, as glob patterns relative to each workspace folder, like `{ "legacy": true, "**/*.gen.ts": true }`. |
+| `markiscodecoverage.showResultsIn` | `problems` | Where to show the results: in the Problems panel (`problems`), as [test coverage](#test-coverage) (`testCoverage`), or in `both`. |
 | `markiscodecoverage.coverageThreshold` | `80` | Files with a lower percentage of covered lines get a badge in the Explorer. Set this to `0` to turn the badges off. |
 | `markiscodecoverage.enableOnStartup` | `true` | Show the coverage when Visual Studio Code starts. When this is off, use the `code-coverage.show` command to see it. |
 | `markiscodecoverage.enableDecorations` | `false` | Also highlight the uncovered lines in the editor. |
 | `markiscodecoverage.enableBranchCoverage` | `true` | Also report the branches that no test takes, such as the missing `else` of an `if`. This needs a report with branch coverage. |
+
+### Test Coverage
+
+Visual Studio Code has its own way to show the coverage of a test run. Set `markiscodecoverage.showResultsIn` to `testCoverage` to see your reports like that:
+
+![Percentages in the Explorer, and marks next to the line numbers](images/test-coverage.png)
+
+The Explorer shows the percentage of covered lines for each file and folder. In the editor, covered lines are green and uncovered ones are red. The striped ones have branches that no test takes. The coverage button at the top right shows how often each line ran.
+
+Some things to know:
+
+* To Visual Studio Code, your reports are a test run, and it only shows the coverage of the last one. If you run tests in the Testing view, use the `code-coverage.show` command to see your reports again.
+
+* "Rerun Last Run" doesn't run your tests again once a report was loaded after them.
+
+* It takes about 10 seconds after Visual Studio Code starts until the coverage appears.
 
 ### Multiple Reports and Monorepos
 

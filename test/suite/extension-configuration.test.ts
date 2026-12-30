@@ -19,6 +19,7 @@ suite("ExtensionConfiguration", () => {
       enableDecorations: true,
       enableBranchCoverage: false,
       exclude: { legacy: true },
+      showResultsIn: "both",
     };
     configuration.dispatchConfigUpdate({ affectsConfiguration: () => true }, {
       has: (option: string) => option in saved,
@@ -28,6 +29,7 @@ suite("ExtensionConfiguration", () => {
     assert.strictEqual(configuration.searchCriteria, "other/lcov.info");
     assert.strictEqual(configuration.coverageThreshold, 30);
     assert.strictEqual(configuration.showDecorations, true);
+    assert.strictEqual(configuration.showResultsIn, "both");
     assert.deepStrictEqual(updated.sort(), Object.keys(saved).sort());
   });
 });

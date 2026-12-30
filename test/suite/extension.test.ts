@@ -8,6 +8,7 @@ import {
   extensions,
   Position,
   StatusBarItem,
+  TestRunRequest,
   Uri,
   ViewColumn,
   window,
@@ -23,10 +24,12 @@ import {
   move,
   next,
   openFile,
+  pretendUptime,
   record,
   recordHighlights,
   recordOutput,
   recordSearches,
+  recordTestRuns,
   restoreFiles,
   restoreSettings,
   root,
@@ -976,6 +979,154 @@ suite("code-coverage", function () {
   });
 
   // VS Code has no API to ask whether a status bar item is visible
+  suite("showResultsIn", () => {
+    const showResultsIn = async (value: string) => {
+      pretendUptime(10);
+      const runs = recordTestRuns();
+      await updateSetting("markiscodecoverage.showResultsIn", value);
+      await eventually(() => runs.endedRuns.length > 0, "a test run");
+      return runs;
+    };
+
+    test("shows the results as the coverage of a test run", async () => {
+      const runs = await showResultsIn("testCoverage");
+
+      assert.deepStrictEqual(runs.files(), {
+        "index.ts": "3 of 4",
+        "test.ts": "3 of 3",
+      });
+      assert.deepStrictEqual(await runs.lines("index.ts"), {
+        1: "1",
+        2: "1",
+        5: "1",
+        6: "0",
+      });
+      assert.deepStrictEqual(uncoveredBlocks("index.ts"), []);
+    });
+
+    test("shows the results in both places", async () => {
+      const runs = await showResultsIn("both");
+
+      assert.strictEqual(runs.files()["index.ts"], "3 of 4");
+      assert.deepStrictEqual(uncoveredBlocks("index.ts"), [[6, 6]]);
+    });
+
+    test("does not create test runs that take the focus or are kept", async () => {
+      const [{ request, persist }] = (await showResultsIn("both")).endedRuns;
+
+      assert.strictEqual(request.preserveFocus, true);
+      assert.strictEqual(persist, false);
+    });
+
+    test("waits until VS Code has fully started", async () => {
+      // It would ignore the results, or show them without the percentages in the Explorer
+      pretendUptime(9.7);
+      const runs = recordTestRuns();
+      await updateSetting("markiscodecoverage.showResultsIn", "testCoverage");
+      await show();
+      await show();
+      assert.strictEqual(runs.controllers.size, 0);
+
+      pretendUptime(10);
+      await eventually(() => runs.endedRuns.length > 0, "a test run");
+      await sleep(300);
+      assert.strictEqual(runs.endedRuns.length, 1);
+    });
+
+    test("shows the branches of each line", async () => {
+      await changeFiles({
+        "coverage/lcov.info": record("index.ts", { 1: 3, 2: 1, 5: 0 }, [
+          "1,0,0,3",
+          "1,0,1,0",
+          "3,1,0,1", // a line without an entry of its own
+          "3,1,1,1",
+          "5,2,0,-",
+        ]),
+      });
+      await show();
+      const runs = await showResultsIn("testCoverage");
+
+      assert.deepStrictEqual(runs.files(), { "index.ts": "2 of 3" });
+      assert.deepStrictEqual(await runs.lines("index.ts"), {
+        1: "3, 1 of 2 branches",
+        2: "1",
+        3: "true, 2 of 2 branches",
+        5: "0",
+      });
+
+      await updateSetting("markiscodecoverage.enableBranchCoverage", false);
+      await eventually(() => runs.endedRuns.length > 1, "another test run");
+      assert.strictEqual((await runs.lines("index.ts"))[1], "3");
+    });
+
+    test("removes the lines of an edited file", async () => {
+      const runs = await showResultsIn("testCoverage");
+      const { length } = runs.endedRuns;
+
+      const editor = await openFile("index.ts");
+      await editor.edit((edit) => edit.insert(new Position(0, 0), "// new\n"));
+
+      assert.ok(runs.endedRuns.length > length, "VS Code keeps the old lines");
+      assert.strictEqual(runs.files()["index.ts"], "3 of 4");
+      assert.deepStrictEqual(await runs.lines("index.ts"), {});
+      assert.notDeepStrictEqual(await runs.lines("test.ts"), {});
+    });
+
+    test("Hide removes the results and Show brings them back", async () => {
+      const runs = await showResultsIn("testCoverage");
+
+      await hide();
+      assert.deepStrictEqual(runs.files(), {});
+      assert.strictEqual(runs.controllers.size, 0);
+
+      await show();
+      assert.strictEqual(runs.files()["index.ts"], "3 of 4");
+    });
+
+    test("removes the results from the test coverage again", async () => {
+      const runs = await showResultsIn("testCoverage");
+
+      await updateSetting("markiscodecoverage.showResultsIn", "problems");
+      await eventually(() => !runs.controllers.size, "test controller removed");
+
+      assert.deepStrictEqual(runs.files(), {});
+      assert.deepStrictEqual(uncoveredBlocks("index.ts"), [[6, 6]]);
+    });
+
+    test("leaves the coverage of other runs alone without any reports", async () => {
+      const runs = await showResultsIn("testCoverage");
+
+      await changeFiles({ "coverage/lcov.info": null });
+      await show();
+      assert.deepStrictEqual(runs.files(), {}); // a run without coverage removes the results
+      assert.strictEqual(runs.controllers.size, 0);
+
+      const { length } = runs.endedRuns;
+      await show();
+      assert.strictEqual(runs.endedRuns.length, length);
+    });
+
+    test("loads the reports again when the test coverage is run", async () => {
+      const runs = await showResultsIn("testCoverage");
+      const profile = runs.endedRuns[0].request.profile!;
+      const request = new TestRunRequest(undefined, undefined, profile);
+
+      await changeFiles({ "coverage/lcov.info": record("index.ts", { 1: 0 }) });
+      await profile.runHandler(request, {} as CancellationToken);
+
+      assert.deepStrictEqual(runs.files(), { "index.ts": "0 of 1" });
+      // VS Code would show nothing if the last run was for another request
+      const { length } = runs.endedRuns;
+      assert.strictEqual(runs.endedRuns[length - 1].request, request);
+
+      await changeFiles({ "coverage/lcov.info": null });
+      await profile.runHandler(request, {} as CancellationToken);
+
+      assert.deepStrictEqual(runs.files(), {});
+      assert.strictEqual(runs.controllers.size, 0);
+    });
+  });
+
   function recordVisibility(statusBar: StatusBarItem): string[] {
     const calls: string[] = [];
     const { show, hide } = statusBar;
