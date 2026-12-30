@@ -143,6 +143,22 @@ export function pretendWorkspaceFolder(folder: string) {
   });
 }
 
+/**
+ * Adds a folder to the workspace until restoreFiles() is called. In a window without a
+ * workspace file, this would restart the extension host.
+ */
+export async function addWorkspaceFolder(folder: string) {
+  const index = workspace.workspaceFolders!.length;
+  const added = next(workspace.onDidChangeWorkspaceFolders);
+  workspace.updateWorkspaceFolders(index, 0, { uri: uri(folder) });
+  await added;
+  undoChanges.push(async () => {
+    const removed = next(workspace.onDidChangeWorkspaceFolders);
+    workspace.updateWorkspaceFolders(index, 1);
+    await removed;
+  });
+}
+
 /** Records the patterns that files are searched with until restoreFiles() is called. */
 export function recordSearches(): string[] {
   const original = workspace.findFiles;

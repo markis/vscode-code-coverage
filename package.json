@@ -67,6 +67,7 @@
         },
         "markiscodecoverage.exclude": {
           "type": "object",
+          "scope": "resource",
           "additionalProperties": {
             "type": "boolean"
           },

@@ -15,6 +15,7 @@ import {
 } from "vscode";
 import { ExtensionExports } from "../../src/extension";
 import {
+  addWorkspaceFolder,
   changeFiles,
   changeFilesAndWait,
   eventually,
@@ -228,6 +229,7 @@ suite("code-coverage", function () {
   test("logs whose results stay hidden after a reload", async () => {
     await changeFiles({
       "edited.ts": "export {};\n",
+      "other.ts": "export {};\n",
       "coverage/lcov.info": record("edited.ts", { 1: 0 }),
     });
     await settle();
@@ -240,10 +242,11 @@ suite("code-coverage", function () {
     };
     const loaded = `Loaded 1 file from ${uri("coverage/lcov.info").fsPath}`;
 
-    const other = await openFile("index.ts"); // it has no results to hide
+    const other = await openFile("other.ts"); // it has no results to hide
     await other.edit((edit) => edit.insert(new Position(0, 0), "// new\n"));
     assert.deepStrictEqual(await reload(), [loaded]);
-    await commands.executeCommand("workbench.action.files.revert");
+    await other.document.save();
+    assert.deepStrictEqual(await reload(), [loaded]);
 
     const editor = await openFile("edited.ts");
     await editor.edit((edit) => edit.insert(new Position(0, 0), "// new\n"));
@@ -260,11 +263,13 @@ suite("code-coverage", function () {
   });
 
   test("logs that an edited file's results are hidden", async () => {
+    await changeFiles({ "other.ts": "export {};\n" }); // it has no results
     const output = recordOutput(extension.output);
 
-    const editor = await openFile("index.ts");
-    await editor.edit((edit) => edit.insert(new Position(0, 0), "// new\n"));
-    await editor.edit((edit) => edit.insert(new Position(0, 0), "// new\n"));
+    for (const file of ["other.ts", "index.ts", "index.ts"]) {
+      const editor = await openFile(file);
+      await editor.edit((edit) => edit.insert(new Position(0, 0), "// new\n"));
+    }
 
     assert.deepStrictEqual(
       output.filter((message) => message.includes("edited")),
@@ -584,6 +589,26 @@ suite("code-coverage", function () {
     );
   });
 
+  test("does not show old results for a file that was edited while it was excluded", async () => {
+    await changeFiles({
+      "edited.ts": "export {};\n",
+      "coverage/lcov.info":
+        record("edited.ts", { 1: 0 }) + record("test.ts", { 1: 0 }),
+    });
+    await updateSetting("markiscodecoverage.exclude", { "edited.ts": true });
+    await settle();
+    const editor = await openFile("edited.ts");
+    await editor.edit((edit) => edit.insert(new Position(0, 0), "// new\n"));
+    await editor.document.save();
+    await show();
+
+    await updateSetting("markiscodecoverage.exclude", {});
+    await show();
+
+    assert.deepStrictEqual(uncoveredBlocks("test.ts"), [[1, 1]]);
+    assert.deepStrictEqual(uncoveredBlocks("edited.ts"), []);
+  });
+
   test("stops watching the previous searchCriteria location", async () => {
     await updateSetting("markiscodecoverage.searchCriteria", "other/*.info");
     await settle();
@@ -631,7 +656,6 @@ suite("code-coverage", function () {
   });
 
   test("loads reports from folders added to the workspace", async function () {
-    // Adding a folder to a single-folder window would restart the extension host
     if (!workspace.workspaceFile) return this.skip();
     await changeFiles({
       "added/file.ts": "export {};\n",
@@ -639,19 +663,34 @@ suite("code-coverage", function () {
     });
     await settle();
 
-    const added = next(workspace.onDidChangeWorkspaceFolders);
-    workspace.updateWorkspaceFolders(1, 0, { uri: uri("added") });
-    await added;
-    try {
-      await eventually(
-        () => uncoveredBlocks("added/file.ts").length === 1,
-        "report from the added folder",
-      );
-    } finally {
-      const removed = next(workspace.onDidChangeWorkspaceFolders);
-      workspace.updateWorkspaceFolders(1, 1);
-      await removed;
-    }
+    await addWorkspaceFolder("added");
+    await eventually(
+      () => uncoveredBlocks("added/file.ts").length === 1,
+      "report from the added folder",
+    );
+  });
+
+  test("applies the exclude patterns of a workspace folder only to that folder", async function () {
+    if (!workspace.workspaceFile) return this.skip();
+    await changeFiles({
+      "added/file.ts": "export {};\n",
+      "added/index.ts": "export {};\n",
+      "added/coverage/lcov.info":
+        record("file.ts", { 1: 0 }) + record("index.ts", { 1: 0 }),
+      "added/.vscode/settings.json": JSON.stringify({
+        "markiscodecoverage.exclude": { "index.ts": true },
+      }),
+    });
+    await settle();
+
+    await addWorkspaceFolder("added");
+    await eventually(
+      () =>
+        uncoveredBlocks("added/file.ts").length === 1 &&
+        !uncoveredBlocks("added/index.ts").length, // VS Code may load the settings later
+      "report from the added folder, without the excluded file",
+    );
+    assert.deepStrictEqual(uncoveredBlocks("index.ts"), [[6, 6]]);
   });
 
   test("resolves paths from the package a report belongs to", async () => {

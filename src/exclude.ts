@@ -6,19 +6,25 @@ import {
   Uri,
   workspace,
 } from "vscode";
+import {
+  CONFIG_OPTION_EXCLUDE,
+  CONFIG_SECTION_NAME,
+} from "./extension-configuration";
 
 /**
- * @param exclude Glob patterns that are relative to each workspace folder, set to false to turn
- * them off. A pattern that matches a folder also excludes everything in it.
+ * Reads the exclude setting of each workspace folder, with glob patterns that are relative to
+ * the folder. A pattern that matches a folder also excludes everything in it.
  * @returns A function that tells if a file is excluded
  */
-export function createExcludeFilter(
-  exclude: Record<string, boolean>,
-): (file: string) => boolean {
+export function createExcludeFilter(): (file: string) => boolean {
   const filters: DocumentFilter[] = [];
   for (const folder of workspace.workspaceFolders ?? []) {
-    for (const [key, isEnabled] of Object.entries(exclude)) {
-      if (!isEnabled) continue;
+    const exclude = workspace
+      .getConfiguration(CONFIG_SECTION_NAME, folder)
+      .get<object>(CONFIG_OPTION_EXCLUDE);
+    for (const [key, value] of Object.entries(exclude ?? {})) {
+      // False turns off a pattern, and conditions like in files.exclude aren't supported
+      if (value !== true) continue;
       const pattern = key.replace(/^\/|\/$/g, ""); // "/legacy/" works in files.exclude too
       filters.push(
         { pattern: new RelativePattern(folder, pattern) },
