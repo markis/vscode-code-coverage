@@ -1,6 +1,12 @@
 import * as assert from "assert";
 import { loadCoverage } from "../../src/load-coverage";
-import { changeFiles, record, restoreFiles, uri } from "./helpers";
+import {
+  changeFiles,
+  pretendWorkspaceFolder,
+  record,
+  restoreFiles,
+  uri,
+} from "./helpers";
 
 suite("loadCoverage", () => {
   teardown(restoreFiles);
@@ -31,6 +37,11 @@ suite("loadCoverage", () => {
     assert.deepStrictEqual(await log("nothing/*.info"), [
       `No reports match nothing/*.info in ${path("")}`,
     ]);
+
+    pretendWorkspaceFolder("other");
+    assert.deepStrictEqual(await log("nothing/*.info"), [
+      `No reports match nothing/*.info in ${path("")}, ${path("other")}`,
+    ]);
   });
 
   test("logs that a report is empty", async () => {
@@ -41,18 +52,29 @@ suite("loadCoverage", () => {
     ]);
   });
 
-  test("logs a file that doesn't exist", async () => {
-    await changeFiles({
-      "coverage/lcov.info":
-        record("index.ts", { 1: 0 }) +
-        record("src/old.ts", { 1: 0 }) +
-        record("src/older.ts", { 1: 0 }),
-    });
+  test("logs how many files don't exist", async () => {
+    const files = Array.from({ length: 60 }, (_, i) => `src/${i}.ts`);
+    const old = path(files[0]);
+    const logFiles = async (...files: string[]) => {
+      const records = files.map((file) => record(file, { 1: 0 }));
+      await changeFiles({ "coverage/lcov.info": records.join("") });
+      const [message] = await log("coverage/lcov.info");
+      return message.replace(path("coverage/lcov.info"), "report");
+    };
 
-    assert.deepStrictEqual(await log("coverage/lcov.info"), [
-      `Loaded 3 files from ${path("coverage/lcov.info")}, ` +
-        `but files like ${path("src/old.ts")} don't exist`,
-    ]);
+    assert.strictEqual(
+      await logFiles("index.ts", files[0]),
+      `Loaded 2 files from report, but ${old} doesn't exist`,
+    );
+    assert.strictEqual(
+      await logFiles("index.ts", files[0], files[1]),
+      `Loaded 3 files from report, but 2 of them don't exist, like ${old}`,
+    );
+    assert.strictEqual(
+      await logFiles("index.ts", ...files),
+      "Loaded 61 files from report, but 49 of the first 50 don't exist, " +
+        `like ${old}`,
+    );
   });
 
   test("logs which packages a report could belong to", async () => {
@@ -65,8 +87,7 @@ suite("loadCoverage", () => {
     const report = path("reports/lcov.info");
     assert.deepStrictEqual(await log("reports/lcov.info"), [
       `${report} could belong to ${path("packages/a")} or ${path("packages/b")}`,
-      `Loaded 1 file from ${report}, ` +
-        `but files like ${path("src/main.ts")} don't exist`,
+      `Loaded 1 file from ${report}, but ${path("src/main.ts")} doesn't exist`,
     ]);
   });
 
@@ -80,7 +101,7 @@ suite("loadCoverage", () => {
 
     assert.deepStrictEqual(await log("reports/lcov.info"), [
       `Loaded 2 files from ${path("reports/lcov.info")}, ` +
-        `but files like ${path("src/main.ts")} don't exist`,
+        `but 2 of them don't exist, like ${path("src/main.ts")}`,
     ]);
   });
 });

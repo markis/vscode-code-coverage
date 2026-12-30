@@ -232,8 +232,7 @@ suite("code-coverage", function () {
     const reload = async () => {
       output.length = 0;
       await show();
-      const messages = output.map((line) => line.replace(/^\[.+?\] /, ""));
-      return Array.from(new Set(messages)); // there may be more than one reload
+      return Array.from(new Set(output)); // there may be more than one reload
     };
     const loaded = `Loaded 1 file from ${uri("coverage/lcov.info").fsPath}`;
 
@@ -254,6 +253,30 @@ suite("code-coverage", function () {
       loaded,
       `${fsPath} is newer than its report, so its results are hidden`,
     ]);
+  });
+
+  test("logs that an edited file's results are hidden", async () => {
+    const output = recordOutput(extension.output);
+
+    const editor = await openFile("index.ts");
+    await editor.edit((edit) => edit.insert(new Position(0, 0), "// new\n"));
+    await editor.edit((edit) => edit.insert(new Position(0, 0), "// new\n"));
+
+    assert.deepStrictEqual(
+      output.filter((message) => message.includes("edited")),
+      [`${uri("index.ts").fsPath} was edited, so its results are hidden`],
+    );
+  });
+
+  test("logs that all results are hidden", async () => {
+    const hidden = 'The results are hidden until you run "Show Code Coverage"';
+    const output = recordOutput(extension.output);
+    await hide();
+    assert.ok(output.includes(hidden));
+
+    output.length = 0;
+    await updateSetting("markiscodecoverage.searchCriteria", "nothing/*.info");
+    await eventually(() => output.includes(hidden), "message after a reload");
   });
 
   test("does not confuse a file with its old version in a diff", async () => {

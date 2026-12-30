@@ -107,18 +107,40 @@ export async function restoreSettings() {
   changedSettings.clear();
 }
 
-/** Records the lines written to an output channel until restoreFiles() is called. */
+/** Records what is written to an output channel, without the time, until restoreFiles() is called. */
 export function recordOutput(channel: OutputChannel): string[] {
   const original = channel.appendLine;
-  const lines: string[] = [];
+  const messages: string[] = [];
   channel.appendLine = (line) => {
-    lines.push(line);
+    messages.push(line.replace(/^\[.+?\] /, ""));
     original.call(channel, line);
   };
   undoChanges.push(async () => {
     channel.appendLine = original;
   });
-  return lines;
+  return messages;
+}
+
+/**
+ * Adds a folder to the ones the extension sees, until restoreFiles() is called. Adding it for
+ * real could restart the extension host.
+ */
+export function pretendWorkspaceFolder(folder: string) {
+  const original = Object.getOwnPropertyDescriptor(
+    workspace,
+    "workspaceFolders",
+  )!;
+  const folders = [
+    ...workspace.workspaceFolders!,
+    { uri: uri(folder), name: folder, index: 1 },
+  ];
+  Object.defineProperty(workspace, "workspaceFolders", {
+    configurable: true,
+    get: () => folders,
+  });
+  undoChanges.push(async () => {
+    Object.defineProperty(workspace, "workspaceFolders", original);
+  });
 }
 
 /** Records the patterns that files are searched with until restoreFiles() is called. */

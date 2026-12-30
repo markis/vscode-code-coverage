@@ -167,6 +167,11 @@ export async function activate(
     output.appendLine(`[${new Date().toLocaleTimeString()}] ${message}`);
   }
 
+  function logIfHidden() {
+    if (extensionConfiguration.showCoverage) return;
+    log('The results are hidden until you run "Show Code Coverage"');
+  }
+
   // Load the reports again. This waits for the previous refresh, which could otherwise
   // finish last and bring back old results.
   function refresh(): Promise<void> {
@@ -199,6 +204,7 @@ export async function activate(
             log(`${uri.fsPath} has unsaved changes, so its results are hidden`);
           }
         }
+        logIfHidden();
         render();
       })
       .catch((error) => {
@@ -218,6 +224,7 @@ export async function activate(
 
   async function onHideCoverage() {
     extensionConfiguration.showCoverage = false;
+    logIfHidden();
     render();
   }
 
@@ -237,6 +244,7 @@ export async function activate(
       return;
     }
     editedFiles.add(fsPath);
+    log(`${fsPath} was edited, so its results are hidden`);
     diagnostics.delete(document.uri);
     coverageDecorations.update();
   }

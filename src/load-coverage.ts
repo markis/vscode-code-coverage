@@ -28,13 +28,12 @@ export async function loadCoverage(
   log: (message: string) => void,
 ): Promise<LoadedCoverage> {
   const reports: string[] = [];
+  const foldersWithoutReport: string[] = [];
   const hitsByFile = new Map<string, FileHits>();
 
   for (const folder of workspace.workspaceFolders ?? []) {
     const found = await findReports(folder, searchCriteria);
-    if (!found.length) {
-      log(`No reports match ${searchCriteria} in ${folder.uri.fsPath}`);
-    }
+    if (!found.length) foldersWithoutReport.push(folder.uri.fsPath);
     for (const report of found) {
       reports.push(report);
       try {
@@ -77,6 +76,11 @@ export async function loadCoverage(
     }
   }
 
+  if (foldersWithoutReport.length) {
+    const folders = foldersWithoutReport.join(", ");
+    log(`No reports match ${searchCriteria} in ${folders}`);
+  }
+
   const coverageByFile = new Map<string, Coverage>();
   hitsByFile.forEach(({ lines, records, reportedAt }, file) => {
     const details = Array.from(lines, ([line, hit]) => ({ line, hit }));
@@ -92,11 +96,15 @@ export async function loadCoverage(
 
 function describeReport(report: string, files: string[]): string {
   const count = files.length === 1 ? "1 file" : `${files.length} files`;
-  // A few files are enough to notice paths that are wrong
-  const missing = files.slice(0, 50).find((file) => !existsSync(file));
-  return missing
-    ? `Loaded ${count} from ${report}, but files like ${missing} don't exist`
-    : `Loaded ${count} from ${report}`;
+  const loaded = `Loaded ${count} from ${report}`;
+  // A few files are enough to notice paths that are wrong, and take less time
+  const checked = files.slice(0, 50);
+  const missing = checked.filter((file) => !existsSync(file));
+  if (!missing.length) return loaded;
+  if (missing.length === 1) return `${loaded}, but ${missing[0]} doesn't exist`;
+
+  const all = checked.length < files.length ? "the first 50" : "them";
+  return `${loaded}, but ${missing.length} of ${all} don't exist, like ${missing[0]}`;
 }
 
 export async function findReports(
