@@ -48,6 +48,9 @@ export function countUncoveredBranches(
 /** The branches of the lines that ran, by line number. Many lines have none. */
 function findBranches(record: LcovRecord): Map<number, BranchCoverageInfo[]> {
   const branchesByLine = new Map<number, BranchCoverageInfo[]>();
+  const linesWithTakenBranch = new Set(
+    record.branches.filter(({ hit }) => hit > 0).map(({ line }) => line),
+  );
   // Sorting keeps the entry of a line in front of its branches
   const entries = [...record.lines, ...record.branches].sort(
     (a, b) => a.line - b.line,
@@ -57,8 +60,9 @@ function findBranches(record: LcovRecord): Map<number, BranchCoverageInfo[]> {
     if (!isBranch(entry)) {
       didRun = entry.hit > 0;
       if (didRun) branchesByLine.set(entry.line, []);
-    } else if (didRun) {
-      // A line without an entry is part of the statement that starts before it
+    } else if (didRun || linesWithTakenBranch.has(entry.line)) {
+      // A line without an entry is part of a statement that starts before it. Usually that is
+      // the last one, but there can be a callback in between that didn't run.
       const branches = branchesByLine.get(entry.line) ?? [];
       branchesByLine.set(entry.line, branches);
       branches.push(entry);

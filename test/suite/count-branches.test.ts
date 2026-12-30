@@ -52,4 +52,13 @@ suite("countUncoveredBranches", () => {
       2: 2,
     });
   });
+
+  test("reports the branches after a callback that didn't run", () => {
+    // Line 3 is in the callback, and line 5 is part of the statement on line 1
+    const branches = ["5,0,0,0", "5,0,1,1"];
+
+    assert.deepStrictEqual(count(record("a.ts", { 1: 1, 3: 0 }, branches)), {
+      5: 1,
+    });
+  });
 });
