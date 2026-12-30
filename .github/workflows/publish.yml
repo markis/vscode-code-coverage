@@ -5,18 +5,27 @@ on:
     tags:
       - 'v*' # Push events to matching v*, i.e. v1.3.1
 
+permissions:
+  contents: read
+
 jobs:
-  build:
+  test:
+    uses: ./.github/workflows/test.yml
+
+  publish:
+    needs: test
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # lets vsce sign in to the Marketplace without a stored token
     steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      # This job can sign in to the Marketplace, so don't let dependencies run install scripts
+      - run: npm ci --ignore-scripts
 
-    - uses: actions/checkout@v2
-    - run: npm install
-
-    - uses: lannonbr/vsce-action@3.0.0
-      with:
-        args: "publish -p $VSCE_TOKEN"
-      env:
-        # To get a token, follow the instructions here:
-        # https://code.visualstudio.com/api/working-with-extensions/publishing-extension#get-a-personal-access-token
-        VSCE_TOKEN: ${{ secrets.VSCE_TOKEN }}
+      # This needs a Trusted Publishing policy for publish.yml on the Marketplace:
+      # https://code.visualstudio.com/api/working-with-extensions/publishing-extension
+      - run: npx vsce publish --oidc

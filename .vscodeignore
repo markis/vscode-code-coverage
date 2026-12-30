@@ -1,11 +1,7 @@
-.github/**
-.vscode/**
-.vscode-test/**
-example/**
-out/test/**
-test/**
-src/**
-**/*.map
-.gitignore
-package-lock.json
-tsconfig.json
+# Ignore everything except the files the extension needs
+**
+!images/**
+!out/src/**/*.js
+!LICENSE
+!README.md
+!package.json

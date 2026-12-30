@@ -1,35 +1,17 @@
-import { resolve } from "path";
+import { readdirSync } from "fs";
+import { join } from "path";
 import Mocha from "mocha";
-import { glob } from "glob";
 
-export function run(
-  testsRoot: string,
-  cb: (error: any, failures?: number) => void,
-): void {
-  // Create the mocha test
-  const mocha = new Mocha({
-    color: true,
-    ui: "tdd",
+export function run(): Promise<void> {
+  const mocha = new Mocha({ color: true, ui: "tdd" });
+
+  readdirSync(__dirname)
+    .filter((file) => file.endsWith(".test.js"))
+    .forEach((file) => mocha.addFile(join(__dirname, file)));
+
+  return new Promise((resolve, reject) => {
+    mocha.run((failures) =>
+      failures ? reject(new Error(`${failures} tests failed`)) : resolve(),
+    );
   });
-
-  glob("**/**.test.js", { cwd: testsRoot })
-    .then((files) => {
-      // Add files to the test suite
-      files.forEach((f) => mocha.addFile(resolve(testsRoot, f)));
-
-      try {
-        // Run the mocha test
-        mocha.run((failures) => {
-          cb(null, failures);
-        });
-      } catch (err) {
-        console.error(err);
-        cb(err);
-      }
-    })
-    .catch((err) => {
-      if (err) {
-        return cb(err);
-      }
-    });
 }

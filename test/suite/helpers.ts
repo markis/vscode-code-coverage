@@ -1,0 +1,208 @@
+import * as assert from "assert";
+import { mkdir, readFile, rename, rm, writeFile } from "fs/promises";
+import { dirname, join, sep } from "path";
+import {
+  ConfigurationTarget,
+  DecorationOptions,
+  Event,
+  languages,
+  RelativePattern,
+  TextEditor,
+  TextEditorDecorationType,
+  Uri,
+  ViewColumn,
+  window,
+  workspace,
+} from "vscode";
+
+/** The example project the tests run in. */
+export const root = workspace.workspaceFolders![0].uri.fsPath;
+
+export const uri = (file: string) => Uri.file(join(root, file));
+
+export const sleep = (ms: number) =>
+  new Promise((resolve) => setTimeout(resolve, ms));
+
+export async function openFile(
+  file: string,
+  viewColumn?: ViewColumn,
+): Promise<TextEditor> {
+  const document = await workspace.openTextDocument(uri(file));
+  return window.showTextDocument(document, { preview: false, viewColumn });
+}
+
+const undoChanges: Array<() => Promise<void>> = [];
+
+/** Writes files, or deletes the ones set to null, until restoreFiles() is called. */
+export async function changeFiles(files: Record<string, string | null>) {
+  for (const [file, content] of Object.entries(files)) {
+    const path = join(root, file);
+    const createdDir = await mkdir(dirname(path), { recursive: true });
+    const original = await readFile(path).catch(() => undefined);
+    undoChanges.push(() =>
+      original
+        ? writeFile(path, original)
+        : // Windows can keep a folder locked for a moment after VS Code stops using it
+          rm(createdDir ?? path, {
+            recursive: true,
+            force: true,
+            maxRetries: 10,
+          }),
+    );
+    await (content === null ? rm(path) : writeFile(path, content));
+  }
+}
+
+/** Moves a file or folder until restoreFiles() is called. */
+export async function move(from: string, to: string) {
+  await rename(join(root, from), join(root, to));
+  undoChanges.push(() => rename(join(root, to), join(root, from)));
+}
+
+export async function restoreFiles() {
+  const errors: unknown[] = [];
+  for (const undo of undoChanges.splice(0).reverse()) {
+    await undo().catch((error) => errors.push(error));
+  }
+  assert.deepStrictEqual(errors, []);
+}
+
+/**
+ * Holds back the result of the next search for files, like a search that takes long, until
+ * release() or restoreFiles() is called.
+ */
+export function holdNextSearch() {
+  const original = workspace.findFiles;
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  const finished = new Promise<void>((resolve) => {
+    workspace.findFiles = async (...args) => {
+      workspace.findFiles = original;
+      const files = await original(...args);
+      resolve();
+      await released;
+      return files;
+    };
+  });
+  undoChanges.push(async () => {
+    workspace.findFiles = original;
+    release();
+  });
+  return { finished, release };
+}
+
+const changedSettings = new Set<string>();
+
+/** Changes a workspace setting until restoreSettings() is called. */
+export async function updateSetting(name: string, value: unknown) {
+  changedSettings.add(name);
+  await workspace
+    .getConfiguration()
+    .update(name, value, ConfigurationTarget.Workspace);
+}
+
+export async function restoreSettings() {
+  for (const name of changedSettings) await updateSetting(name, undefined);
+  changedSettings.clear();
+}
+
+/** Builds an lcov record from line numbers mapped to hit counts. */
+export function record(file: string, hits: Record<number, number>): string {
+  const lines = Object.entries(hits);
+  return [
+    "TN:",
+    `SF:${file}`,
+    ...lines.map(([line, hit]) => `DA:${line},${hit}`),
+    `LF:${lines.length}`,
+    `LH:${lines.filter(([, hit]) => hit > 0).length}`,
+    "end_of_record",
+    "",
+  ].join("\n");
+}
+
+/** The first and last line of each block reported as uncovered in the Problems panel. */
+export function uncoveredBlocks(file: string): Array<[number, number]> {
+  return languages
+    .getDiagnostics(uri(file))
+    .filter(({ message }) => message.startsWith("[code-coverage]"))
+    .map(({ range }) => [range.start.line + 1, range.end.line + 1]);
+}
+
+/**
+ * Records the blocks of lines that are highlighted in the visible editors, by file URI,
+ * until restoreFiles() is called. VS Code has no API to ask for them.
+ */
+export function recordHighlights() {
+  const highlights = new Map<string, Array<[number, number]>>();
+  const original = Object.getOwnPropertyDescriptor(
+    window,
+    "visibleTextEditors",
+  )!;
+  Object.defineProperty(window, "visibleTextEditors", {
+    configurable: true,
+    get: () =>
+      original.get!.call(window).map((editor: TextEditor) => ({
+        document: editor.document,
+        setDecorations(
+          type: TextEditorDecorationType,
+          options: DecorationOptions[],
+        ) {
+          editor.setDecorations(type, options);
+          highlights.set(
+            editor.document.uri.toString(),
+            options.map(({ range }) => [
+              range.start.line + 1,
+              range.end.line + 1,
+            ]),
+          );
+        },
+      })),
+  });
+  undoChanges.push(async () => {
+    Object.defineProperty(window, "visibleTextEditors", original);
+  });
+  return (file: Uri) => highlights.get(file.toString());
+}
+
+/** Resolves the next time the event fires. */
+export function next(event: Event<any>): Promise<void> {
+  return new Promise((resolve) => {
+    const listener = event(() => {
+      listener.dispose();
+      resolve();
+    });
+  });
+}
+
+/** Changes files and waits until VS Code has noticed the last one, or a new folder it is in. */
+export async function changeFilesAndWait(files: Record<string, string>) {
+  const last = uri(Object.keys(files).pop()!).fsPath;
+  const watcher = workspace.createFileSystemWatcher(
+    new RelativePattern(root, "**"),
+  );
+  const noticed = new Promise<void>((resolve) => {
+    const check = ({ fsPath }: Uri) => {
+      if (last === fsPath || last.startsWith(fsPath + sep)) resolve();
+    };
+    watcher.onDidCreate(check);
+    watcher.onDidChange(check);
+  });
+  await changeFiles(files);
+  await noticed;
+  watcher.dispose();
+}
+
+/** Waits for reloads set off by earlier file changes, so that they can't affect what follows. */
+export async function settle() {
+  await changeFilesAndWait({ "settle.txt": "" });
+  await sleep(500);
+}
+
+/** Waits for something that depends on file system events. */
+export async function eventually(check: () => boolean, description: string) {
+  const deadline = Date.now() + 10000;
+  while (!check()) {
+    if (Date.now() > deadline) assert.fail(`timed out waiting: ${description}`);
+    await sleep(50);
+  }
+}

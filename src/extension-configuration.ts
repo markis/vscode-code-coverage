@@ -110,13 +110,15 @@ export class ExtensionConfiguration extends Disposable {
           : this.searchCriteria;
 
       this._onConfigOptionUpdated.fire(CONFIG_OPTION_SEARCH_CRITERIA);
-    } else if (this._hasBeenUpdated(evtSrc, CONFIG_OPTION_COVERAGE_THRESHOLD)) {
+    }
+    if (this._hasBeenUpdated(evtSrc, CONFIG_OPTION_COVERAGE_THRESHOLD)) {
       this.coverageThreshold =
         latestSnapshot.get(CONFIG_OPTION_COVERAGE_THRESHOLD) ??
         this.coverageThreshold;
 
       this._onConfigOptionUpdated.fire(CONFIG_OPTION_COVERAGE_THRESHOLD);
-    } else if (this._hasBeenUpdated(evtSrc, CONFIG_OPTION_SHOW_DECORATIONS)) {
+    }
+    if (this._hasBeenUpdated(evtSrc, CONFIG_OPTION_SHOW_DECORATIONS)) {
       this.showDecorations = latestSnapshot.get(
         CONFIG_OPTION_SHOW_DECORATIONS,
         this.showDecorations,
