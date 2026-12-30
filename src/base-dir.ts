@@ -9,6 +9,9 @@ interface Candidate {
   sameNames: number;
 }
 
+// Characters that mean something else in a glob pattern, like the brackets in [id].ts
+const SPECIAL_CHARACTERS = /[[\]{},*?\\]/g;
+
 // The directories that were found by searching, by report
 const foundDirs = new Map<string, string>();
 
@@ -75,14 +78,14 @@ async function searchDirs(
   report: string,
   files: string[],
 ): Promise<Candidate[]> {
-  // Leave out the names that would mean something else in a glob pattern, and don't use too
-  // many: VS Code finds nothing at all if the pattern is longer than about 5000 characters
-  const names = files
-    .filter((file) => !/^\.\.|[[\]{},*?]/.test(file))
-    .slice(0, 20);
+  // VS Code finds nothing at all if the pattern is longer than about 5000 characters
+  const names = files.filter((file) => !file.startsWith("..")).slice(0, 20);
   if (!names.length) return [];
 
-  const pattern = names.map((file) => file.split(sep).join("/")).join(",");
+  // "?" stands for any character, so this can find other files, which are left out below
+  const pattern = names
+    .map((file) => file.split(sep).join("/").replace(SPECIAL_CHARACTERS, "?"))
+    .join(",");
   const matches = await workspace.findFiles(
     new RelativePattern(folder, `**/{${pattern}}`),
     "**/node_modules/**",

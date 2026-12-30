@@ -599,11 +599,12 @@ suite("code-coverage", function () {
   });
 
   test("finds the package of a report next to an older copy of it", async () => {
-    // The search only looks for the first 20 files
+    // The search only looks for the first 20 files, and one of them is only left in the copy
     const files = Array.from({ length: 30 }, (_, i) => `src/file${i}.ts`);
     const older = files.slice(0, 20);
+    const newer = files.slice(1);
     await changeFiles({
-      ...Object.fromEntries(files.map((file) => [`apps/web/${file}`, "\n"])),
+      ...Object.fromEntries(newer.map((file) => [`apps/web/${file}`, "\n"])),
       ...Object.fromEntries(older.map((file) => [`apps/old/${file}`, "\n"])),
       "reports/lcov.info": files.map((file) => record(file, { 1: 0 })).join(""),
     });
@@ -613,8 +614,8 @@ suite("code-coverage", function () {
     );
     await show();
 
-    assert.deepStrictEqual(uncoveredBlocks("apps/web/src/file0.ts"), [[1, 1]]);
-    assert.deepStrictEqual(uncoveredBlocks("apps/old/src/file0.ts"), []);
+    assert.deepStrictEqual(uncoveredBlocks("apps/web/src/file1.ts"), [[1, 1]]);
+    assert.deepStrictEqual(uncoveredBlocks("apps/old/src/file1.ts"), []);
   });
 
   test("finds the package of a report if the workspace folder has one of its files", async () => {
@@ -638,11 +639,29 @@ suite("code-coverage", function () {
     assert.deepStrictEqual(uncoveredBlocks("apps/web/src/main.ts"), [[3, 3]]);
   });
 
+  test("finds the package of a report that starts with files outside of it", async () => {
+    const shared = Array.from({ length: 30 }, (_, i) => `shared/file${i}.ts`);
+    await changeFiles({
+      ...Object.fromEntries(shared.map((file) => [`apps/${file}`, ""])),
+      "apps/web/src/main.ts": "export {};\n",
+      "reports/outside.info":
+        shared.map((file) => record(`../${file}`, {})).join("") +
+        record("src/main.ts", { 1: 0 }),
+    });
+    await updateSetting(
+      "markiscodecoverage.searchCriteria",
+      "reports/outside.info",
+    );
+    await show();
+
+    assert.deepStrictEqual(uncoveredBlocks("apps/web/src/main.ts"), [[1, 1]]);
+  });
+
   test("finds the package of a report with long paths or special characters", async () => {
     const numbers = Array.from({ length: 50 }, (_, i) => i);
     const folder = "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/u/v/w/x/y/z";
     const long = numbers.map((i) => `${folder}/a-rather-long-name-${i}.ts`);
-    const special = numbers.map((i) => `src/[id${i}].ts`).concat("src/main.ts");
+    const special = numbers.map((i) => `src/[id${i}]/{a,b}.ts`);
     await changeFiles({
       ...Object.fromEntries(long.map((file) => [`apps/long/${file}`, ""])),
       ...Object.fromEntries(special.map((file) => [`apps/web/${file}`, ""])),
@@ -658,7 +677,7 @@ suite("code-coverage", function () {
     const hasResults = (file: string) =>
       extension.coverageByFile.has(uri(file).fsPath);
     assert.ok(hasResults(`apps/long/${long[0]}`));
-    assert.ok(hasResults("apps/web/src/[id0].ts"));
+    assert.ok(hasResults("apps/web/src/[id0]/{a,b}.ts"));
   });
 
   test("searches for the package of a report only once", async () => {
@@ -715,9 +734,10 @@ suite("code-coverage", function () {
     assert.deepStrictEqual(uncoveredBlocks("apps/web/src/main.ts"), []);
   });
 
-  test("finds the package of a report if another one shares its searchable names", async () => {
+  test("finds the package of a report among many that have one of its files", async () => {
+    const others = Array.from({ length: 30 }, (_, i) => `packages/a${i}`);
     await changeFiles({
-      "packages/a/src/main.ts": "export {};\n",
+      ...Object.fromEntries(others.map((dir) => [`${dir}/src/main.ts`, ""])),
       "packages/b/src/main.ts": "export {};\n",
       "packages/b/src/[id].ts": "export {};\n",
       "packages/b/src/[slug].ts": "export {};\n",
@@ -733,7 +753,7 @@ suite("code-coverage", function () {
     await show();
 
     assert.deepStrictEqual(uncoveredBlocks("packages/b/src/main.ts"), [[1, 1]]);
-    assert.deepStrictEqual(uncoveredBlocks("packages/a/src/main.ts"), []);
+    assert.deepStrictEqual(uncoveredBlocks("packages/a0/src/main.ts"), []);
   });
 
   test("does not guess which package a report belongs to", async () => {
