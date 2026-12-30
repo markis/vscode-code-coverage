@@ -386,6 +386,21 @@ suite("code-coverage", function () {
     );
   });
 
+  test("does not reload for other files near a report", async () => {
+    await settle();
+    let reloads = 0;
+    const listener =
+      extension.fileCoverageInfoProvider.onDidChangeFileDecorations(
+        () => reloads++,
+      );
+
+    await changeFiles({ "coverage/index.html": "<html></html>" });
+    await settle(); // this adds a file to the workspace folder
+
+    listener.dispose();
+    assert.strictEqual(reloads, 0);
+  });
+
   test("clears the results of files that drop out of the report", async () => {
     await changeFiles({ "coverage/lcov.info": record("test.ts", { 1: 0 }) });
 
