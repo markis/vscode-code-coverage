@@ -547,6 +547,63 @@ suite("code-coverage", function () {
     assert.deepStrictEqual(uncoveredBlocks("packages/a/index.ts"), [[1, 1]]);
   });
 
+  test("finds the package that is named like the folder of its report", async () => {
+    const apps = ["admin", "docs", "shop", "site", "web"];
+    const files = apps.flatMap((app, i) => [
+      [`apps/${app}/src/main.ts`, "export {};\n"],
+      [
+        `coverage/apps/${app}/lcov.info`,
+        record("./src/main.ts", { [i + 1]: 0 }),
+      ],
+    ]);
+    await changeFiles(Object.fromEntries(files));
+    await updateSetting(
+      "markiscodecoverage.searchCriteria",
+      "coverage/apps/*/lcov.info",
+    );
+    await show();
+
+    assert.deepStrictEqual(
+      apps.map((app) => uncoveredBlocks(`apps/${app}/src/main.ts`)),
+      apps.map((_, i) => [[i + 1, i + 1]]),
+    );
+  });
+
+  test("finds the package that has the most files of a report", async () => {
+    await changeFiles({
+      "apps/shop/src/cart.ts": "export {};\n",
+      "apps/shop/src/main.ts": "export {};\n",
+      "apps/shop/src/{id.ts": "export {};\n",
+      "apps/web/src/main.ts": "export {};\n",
+      "coverage/web/lcov.info":
+        record("src/{id.ts", { 1: 0 }) +
+        record("src/main.ts", { 2: 0 }) +
+        record("src/cart.ts", { 3: 0 }),
+    });
+    await updateSetting(
+      "markiscodecoverage.searchCriteria",
+      "coverage/web/lcov.info",
+    );
+    await show();
+
+    assert.deepStrictEqual(uncoveredBlocks("apps/shop/src/{id.ts"), [[1, 1]]);
+    assert.deepStrictEqual(uncoveredBlocks("apps/shop/src/main.ts"), [[2, 2]]);
+    assert.deepStrictEqual(uncoveredBlocks("apps/shop/src/cart.ts"), [[3, 3]]);
+  });
+
+  test("does not guess which package a report belongs to", async () => {
+    await changeFiles({
+      "packages/a/src/main.ts": "export {};\n",
+      "packages/b/src/main.ts": "export {};\n",
+      "reports/lcov.info": record("src/main.ts", { 1: 0 }),
+    });
+    await updateSetting("markiscodecoverage.searchCriteria", "reports/*.info");
+    await show();
+
+    assert.deepStrictEqual(uncoveredBlocks("packages/a/src/main.ts"), []);
+    assert.deepStrictEqual(uncoveredBlocks("packages/b/src/main.ts"), []);
+  });
+
   test("prefers the workspace folder over a copy of the files next to the report", async () => {
     await changeFiles({
       "dist/index.ts": "export {};\n",
