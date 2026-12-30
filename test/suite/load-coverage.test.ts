@@ -14,11 +14,59 @@ suite("loadCoverage", () => {
   const path = (file: string) => uri(file).fsPath;
 
   /** What is logged while loading the reports that match a pattern. */
-  async function log(searchCriteria: string): Promise<string[]> {
+  async function log(
+    searchCriteria: string,
+    exclude: Record<string, boolean> = {},
+  ): Promise<string[]> {
     const messages: string[] = [];
-    await loadCoverage(searchCriteria, (message) => messages.push(message));
+    await loadCoverage(searchCriteria, exclude, (message) =>
+      messages.push(message),
+    );
     return messages;
   }
+
+  test("leaves out the files that match an exclude pattern", async () => {
+    const files = [
+      "src/main.ts",
+      "src/api.gen.ts",
+      "src/old/a.ts",
+      "src/old/nested/b.ts",
+      "old/c.ts",
+      "../old/d.ts",
+    ];
+    await changeFiles({
+      "coverage/lcov.info": files
+        .map((file) => record(file, { 1: 0 }))
+        .join(""),
+    });
+    const load = async (exclude: Record<string, boolean>) => {
+      const loaded = await loadCoverage("coverage/*.info", exclude, () => {});
+      return files.filter((file) => loaded.coverageByFile.has(path(file)));
+    };
+
+    assert.deepStrictEqual(await load({}), files);
+    assert.deepStrictEqual(
+      await load({
+        "src/old": true, // a folder
+        "**/*.gen.ts": true,
+        "src/main.ts": false, // turns off a pattern from the user settings
+      }),
+      ["src/main.ts", "old/c.ts", "../old/d.ts"],
+    );
+    assert.deepStrictEqual(await load({ "**/old": true }), [
+      "src/main.ts",
+      "src/api.gen.ts",
+      "../old/d.ts", // patterns start at the workspace folder
+    ]);
+    for (const folder of ["old", "old/", "/old", "old/*", "old/**"]) {
+      assert.deepStrictEqual(
+        await load({ [folder]: true }),
+        files.filter((file) => file !== "old/c.ts"),
+        folder,
+      );
+    }
+    assert.deepStrictEqual(await load({ "": true }), files);
+  });
 
   test("logs the reports it uses", async () => {
     await changeFiles({
@@ -30,6 +78,23 @@ suite("loadCoverage", () => {
 
     assert.deepStrictEqual(await log("coverage/lcov.info"), [
       `Loaded 2 files from ${path("coverage/lcov.info")}`,
+    ]);
+  });
+
+  test("logs the files that are excluded", async () => {
+    await changeFiles({
+      "coverage/lcov.info":
+        record("index.ts", { 1: 0 }) + record("test.ts", { 1: 0 }),
+    });
+    const loaded = `Loaded 2 files from ${path("coverage/lcov.info")}`;
+
+    assert.deepStrictEqual(
+      await log("coverage/lcov.info", { "test.*": true }),
+      [loaded, `Excluded ${path("test.ts")}`],
+    );
+    assert.deepStrictEqual(await log("coverage/lcov.info", { "*.ts": true }), [
+      loaded,
+      `Excluded 2 files, like ${path("index.ts")}`,
     ]);
   });
 

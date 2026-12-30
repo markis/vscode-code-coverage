@@ -18,6 +18,7 @@ import {
 } from "vscode";
 import { Coverage, getUncoveredRanges } from "./coverage-info";
 import {
+  CONFIG_OPTION_EXCLUDE,
   CONFIG_OPTION_SEARCH_CRITERIA,
   CONFIG_SECTION_NAME,
   ExtensionConfiguration,
@@ -93,6 +94,8 @@ export async function activate(
     extensionConfiguration.onConfigOptionUpdated((option) => {
       if (option === CONFIG_OPTION_SEARCH_CRITERIA) {
         searchReports();
+      } else if (option === CONFIG_OPTION_EXCLUDE) {
+        refresh();
       } else {
         render();
       }
@@ -179,6 +182,7 @@ export async function activate(
       .then(async () => {
         const loaded = await loadCoverage(
           extensionConfiguration.searchCriteria,
+          extensionConfiguration.exclude,
           log,
         );
         const stillEdited = await findFilesNewerThanReport(

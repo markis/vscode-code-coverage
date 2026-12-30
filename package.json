@@ -65,6 +65,14 @@
           "default": "coverage/lcov*.info",
           "description": "Glob pattern for the lcov reports, relative to each workspace folder"
         },
+        "markiscodecoverage.exclude": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "boolean"
+          },
+          "default": {},
+          "description": "Glob patterns of files and folders to leave out, relative to each workspace folder"
+        },
         "markiscodecoverage.coverageThreshold": {
           "type": "number",
           "default": 80,

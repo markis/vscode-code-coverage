@@ -18,6 +18,7 @@ suite("ExtensionConfiguration", () => {
       coverageThreshold: 30,
       enableDecorations: true,
       enableBranchCoverage: false,
+      exclude: { legacy: true },
     };
     configuration.dispatchConfigUpdate({ affectsConfiguration: () => true }, {
       has: (option: string) => option in saved,
@@ -27,6 +28,23 @@ suite("ExtensionConfiguration", () => {
     assert.strictEqual(configuration.searchCriteria, "other/lcov.info");
     assert.strictEqual(configuration.coverageThreshold, 30);
     assert.strictEqual(configuration.showDecorations, true);
+    assert.deepStrictEqual(configuration.exclude, { legacy: true });
     assert.deepStrictEqual(updated.sort(), Object.keys(saved).sort());
+  });
+
+  test("has no exclude patterns if the setting is null", () => {
+    const config = {
+      has: () => true,
+      get: () => null,
+    } as unknown as WorkspaceConfiguration;
+    const configuration = new ExtensionConfiguration(config);
+    assert.deepStrictEqual(configuration.exclude, {});
+
+    configuration.exclude = { legacy: true };
+    configuration.dispatchConfigUpdate(
+      { affectsConfiguration: () => true },
+      config,
+    );
+    assert.deepStrictEqual(configuration.exclude, {});
   });
 });

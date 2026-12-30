@@ -11,6 +11,7 @@ export const CONFIG_OPTION_SEARCH_CRITERIA = "searchCriteria";
 export const CONFIG_OPTION_COVERAGE_THRESHOLD = "coverageThreshold";
 export const CONFIG_OPTION_SHOW_DECORATIONS = "enableDecorations";
 export const CONFIG_OPTION_BRANCH_COVERAGE = "enableBranchCoverage";
+export const CONFIG_OPTION_EXCLUDE = "exclude";
 
 export const DEFAULT_SEARCH_CRITERIA = "coverage/lcov*.info";
 export const DEFAULT_CODE_COVERAGE_THRESHOLD = 80;
@@ -23,6 +24,7 @@ export class ExtensionConfiguration extends Disposable {
   private _coverageThreshold = 0;
   private _showDecorations = false;
   private _enableBranchCoverage = true;
+  private _exclude: Record<string, boolean> = {};
 
   constructor(config: WorkspaceConfiguration) {
     // use dummy function for callOnDispose since dispose() will be overrided
@@ -46,6 +48,7 @@ export class ExtensionConfiguration extends Disposable {
 
     this.showDecorations = config.get(CONFIG_OPTION_SHOW_DECORATIONS, false);
     this.enableBranchCoverage = config.get(CONFIG_OPTION_BRANCH_COVERAGE, true);
+    this.exclude = config.get(CONFIG_OPTION_EXCLUDE) ?? {};
   }
 
   public override dispose(): void {
@@ -86,6 +89,15 @@ export class ExtensionConfiguration extends Disposable {
   set enableBranchCoverage(value: boolean) {
     this._checkDisposed();
     this._enableBranchCoverage = value;
+  }
+
+  get exclude() {
+    this._checkDisposed();
+    return this._exclude;
+  }
+  set exclude(value: Record<string, boolean>) {
+    this._checkDisposed();
+    this._exclude = value;
   }
 
   get searchCriteria() {
@@ -145,6 +157,11 @@ export class ExtensionConfiguration extends Disposable {
       );
 
       this._onConfigOptionUpdated.fire(CONFIG_OPTION_BRANCH_COVERAGE);
+    }
+    if (this._hasBeenUpdated(evtSrc, CONFIG_OPTION_EXCLUDE)) {
+      this.exclude = latestSnapshot.get(CONFIG_OPTION_EXCLUDE) ?? {};
+
+      this._onConfigOptionUpdated.fire(CONFIG_OPTION_EXCLUDE);
     }
   }
 

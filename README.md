@@ -31,6 +31,7 @@ To start using Code Coverage, follow these simple steps:
 | Setting | Default | Description |
 | --- | --- | --- |
 | `markiscodecoverage.searchCriteria` | `coverage/lcov*.info` | Glob pattern for the lcov reports, relative to each workspace folder. |
+| `markiscodecoverage.exclude` | `{}` | Files and folders to leave out, as glob patterns relative to each workspace folder, like `{ "legacy": true, "**/*.gen.ts": true }`. |
 | `markiscodecoverage.coverageThreshold` | `80` | Files with a lower percentage of covered lines get a badge in the Explorer. Set this to `0` to turn the badges off. |
 | `markiscodecoverage.enableOnStartup` | `true` | Show the coverage when Visual Studio Code starts. When this is off, use the `code-coverage.show` command to see it. |
 | `markiscodecoverage.enableDecorations` | `false` | Also highlight the uncovered lines in the editor. |

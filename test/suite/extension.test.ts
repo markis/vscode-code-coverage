@@ -570,6 +570,20 @@ suite("code-coverage", function () {
     );
   });
 
+  test("applies exclude right away", async () => {
+    await updateSetting("markiscodecoverage.exclude", { "index.ts": true });
+    await eventually(
+      () => !uncoveredBlocks("index.ts").length,
+      "results of the excluded file removed",
+    );
+
+    await updateSetting("markiscodecoverage.exclude", { "index.ts": false });
+    await eventually(
+      () => uncoveredBlocks("index.ts").length > 0,
+      "results of the file back",
+    );
+  });
+
   test("stops watching the previous searchCriteria location", async () => {
     await updateSetting("markiscodecoverage.searchCriteria", "other/*.info");
     await settle();
