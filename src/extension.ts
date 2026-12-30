@@ -1,3 +1,4 @@
+import { promises as fs } from "fs";
 import { join, sep } from "path";
 import {
   commands,
@@ -22,7 +23,7 @@ import {
 } from "./extension-configuration";
 import { CoverageDecorations } from "./coverage-decorations";
 import { FileCoverageInfoProvider } from "./file-coverage-info-provider";
-import { loadCoverage } from "./load-coverage";
+import { findReports, loadCoverage } from "./load-coverage";
 import { debounce } from "./utils";
 
 export interface ExtensionExports {
@@ -46,7 +47,7 @@ export async function activate(
   );
 
   const coverageByFile = new Map<string, Coverage>();
-  // Files that have changed since the reports were loaded, so the line numbers may be off
+  // Files that have changed since their report was written, so the line numbers may be off
   const editedFiles = new Set<string>();
   let reports: string[] = [];
   let watchers: Disposable[] = [];
@@ -64,6 +65,10 @@ export async function activate(
 
   // A test run can write several reports, or one report in several steps
   const [refreshSoon, refreshSoonTeardown] = debounce(refresh, 200);
+  const [findNewReportsSoon, findNewReportsSoonTeardown] = debounce(
+    findNewReports,
+    200,
+  );
   // There is no active editor for a moment when switching tabs, which would make this flicker
   const [updateStatusBarSoon, updateStatusBarSoonTeardown] = debounce(
     updateStatusBar,
@@ -78,6 +83,7 @@ export async function activate(
     coverageDecorations,
     fileCoverageInfoProvider,
     refreshSoonTeardown,
+    findNewReportsSoonTeardown,
     updateStatusBarSoonTeardown,
     { dispose: disposeWatchers },
     window.registerFileDecorationProvider(fileCoverageInfoProvider),
@@ -115,19 +121,23 @@ export async function activate(
       reportWatcher.onDidCreate(refreshSoon);
       reportWatcher.onDidChange(refreshSoon);
 
-      // When a folder is deleted there are no events for the files in it
-      const deleteWatcher = workspace.createFileSystemWatcher(
+      // When a folder is created or deleted, there may be no events for the files in it
+      const folderWatcher = workspace.createFileSystemWatcher(
         new RelativePattern(folder, "**"),
-        true,
+        false,
         true,
       );
-      deleteWatcher.onDidDelete(({ fsPath }) => {
+      folderWatcher.onDidCreate(async ({ fsPath }) => {
+        const stats = await fs.stat(fsPath).catch(() => undefined); // it may be gone
+        if (stats?.isDirectory()) findNewReportsSoon();
+      });
+      folderWatcher.onDidDelete(({ fsPath }) => {
         const isDeleted = (report: string) =>
           report === fsPath || report.startsWith(fsPath + sep);
         if (reports.some(isDeleted)) refreshSoon();
       });
 
-      watchers.push(reportWatcher, deleteWatcher);
+      watchers.push(reportWatcher, folderWatcher);
     }
     return refresh();
   }
@@ -135,6 +145,14 @@ export async function activate(
   function disposeWatchers() {
     for (const watcher of watchers) watcher.dispose();
     watchers = [];
+  }
+
+  async function findNewReports() {
+    const { searchCriteria } = extensionConfiguration;
+    for (const folder of workspace.workspaceFolders ?? []) {
+      const found = await findReports(folder, searchCriteria);
+      if (found.some((report) => !reports.includes(report))) return refresh();
+    }
   }
 
   // Load the reports again. This waits for the previous refresh, which could otherwise
@@ -146,13 +164,19 @@ export async function activate(
           extensionConfiguration.searchCriteria,
           (message) => output.appendLine(message),
         );
+        const stillEdited = await findFilesNewerThanReport(
+          editedFiles,
+          loaded.coverageByFile,
+        );
+
         reports = loaded.reports;
         coverageByFile.clear();
         loaded.coverageByFile.forEach((coverage, file) =>
           coverageByFile.set(file, coverage),
         );
-        // The tests that wrote the reports can't have run with changes that aren't saved
         editedFiles.clear();
+        for (const file of stillEdited) editedFiles.add(file);
+        // The tests that wrote the reports can't have run with changes that aren't saved
         for (const { isDirty, uri } of workspace.textDocuments) {
           if (isDirty && uri.scheme === "file") editedFiles.add(uri.fsPath);
         }
@@ -252,4 +276,19 @@ export async function activate(
     fileCoverageInfoProvider,
     extensionConfiguration,
   };
+}
+
+async function findFilesNewerThanReport(
+  files: Set<string>,
+  coverageByFile: Map<string, Coverage>,
+): Promise<string[]> {
+  const newerFiles: string[] = [];
+  for (const file of files) {
+    const coverage = coverageByFile.get(file);
+    const stats = await fs.stat(file).catch(() => undefined); // it may be gone
+    if (coverage && stats && stats.mtimeMs > coverage.reportedAt) {
+      newerFiles.push(file);
+    }
+  }
+  return newerFiles;
 }

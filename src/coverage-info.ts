@@ -9,6 +9,8 @@ export interface Coverage {
     hit: number;
     details: LineCoverageInfo[];
   };
+  /** When the newest report that covers the file was written, in milliseconds since 1970 */
+  reportedAt: number;
 }
 
 /**

@@ -1,13 +1,16 @@
 import * as assert from "assert";
-import { mkdir, readFile, rm, writeFile } from "fs/promises";
-import { dirname, join } from "path";
+import { mkdir, readFile, rename, rm, writeFile } from "fs/promises";
+import { dirname, join, sep } from "path";
 import {
   ConfigurationTarget,
+  DecorationOptions,
   Event,
   languages,
   RelativePattern,
   TextEditor,
+  TextEditorDecorationType,
   Uri,
+  ViewColumn,
   window,
   workspace,
 } from "vscode";
@@ -20,9 +23,12 @@ export const uri = (file: string) => Uri.file(join(root, file));
 export const sleep = (ms: number) =>
   new Promise((resolve) => setTimeout(resolve, ms));
 
-export async function openFile(file: string): Promise<TextEditor> {
+export async function openFile(
+  file: string,
+  viewColumn?: ViewColumn,
+): Promise<TextEditor> {
   const document = await workspace.openTextDocument(uri(file));
-  return window.showTextDocument(document, { preview: false });
+  return window.showTextDocument(document, { preview: false, viewColumn });
 }
 
 const undoChanges: Array<() => Promise<void>> = [];
@@ -36,10 +42,21 @@ export async function changeFiles(files: Record<string, string | null>) {
     undoChanges.push(() =>
       original
         ? writeFile(path, original)
-        : rm(createdDir ?? path, { recursive: true, force: true }),
+        : // Windows can keep a folder locked for a moment after VS Code stops using it
+          rm(createdDir ?? path, {
+            recursive: true,
+            force: true,
+            maxRetries: 10,
+          }),
     );
     await (content === null ? rm(path) : writeFile(path, content));
   }
+}
+
+/** Moves a file or folder until restoreFiles() is called. */
+export async function move(from: string, to: string) {
+  await rename(join(root, from), join(root, to));
+  undoChanges.push(() => rename(join(root, to), join(root, from)));
 }
 
 export async function restoreFiles() {
@@ -83,6 +100,42 @@ export function uncoveredBlocks(file: string): Array<[number, number]> {
     .map(({ range }) => [range.start.line + 1, range.end.line + 1]);
 }
 
+/**
+ * Records the blocks of lines that are highlighted in the visible editors, by file URI,
+ * until restoreFiles() is called. VS Code has no API to ask for them.
+ */
+export function recordHighlights() {
+  const highlights = new Map<string, Array<[number, number]>>();
+  const original = Object.getOwnPropertyDescriptor(
+    window,
+    "visibleTextEditors",
+  )!;
+  Object.defineProperty(window, "visibleTextEditors", {
+    configurable: true,
+    get: () =>
+      original.get!.call(window).map((editor: TextEditor) => ({
+        document: editor.document,
+        setDecorations(
+          type: TextEditorDecorationType,
+          options: DecorationOptions[],
+        ) {
+          editor.setDecorations(type, options);
+          highlights.set(
+            editor.document.uri.toString(),
+            options.map(({ range }) => [
+              range.start.line + 1,
+              range.end.line + 1,
+            ]),
+          );
+        },
+      })),
+  });
+  undoChanges.push(async () => {
+    Object.defineProperty(window, "visibleTextEditors", original);
+  });
+  return (file: Uri) => highlights.get(file.toString());
+}
+
 /** Resolves the next time the event fires. */
 export function next(event: Event<any>): Promise<void> {
   return new Promise((resolve) => {
@@ -93,15 +146,19 @@ export function next(event: Event<any>): Promise<void> {
   });
 }
 
-/** Changes files and waits until VS Code has noticed the last one. */
+/** Changes files and waits until VS Code has noticed the last one, or a new folder it is in. */
 export async function changeFilesAndWait(files: Record<string, string>) {
+  const last = uri(Object.keys(files).pop()!).fsPath;
   const watcher = workspace.createFileSystemWatcher(
-    new RelativePattern(root, Object.keys(files).pop()!),
+    new RelativePattern(root, "**"),
   );
-  const noticed = Promise.race([
-    next(watcher.onDidCreate),
-    next(watcher.onDidChange),
-  ]);
+  const noticed = new Promise<void>((resolve) => {
+    const check = ({ fsPath }: Uri) => {
+      if (last === fsPath || last.startsWith(fsPath + sep)) resolve();
+    };
+    watcher.onDidCreate(check);
+    watcher.onDidChange(check);
+  });
   await changeFiles(files);
   await noticed;
   watcher.dispose();

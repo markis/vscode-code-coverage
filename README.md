@@ -39,7 +39,7 @@ To start using Code Coverage, follow these simple steps:
 
 When several reports match, Code Coverage combines them: a line is covered if any of the reports covers it.
 
-For a monorepo with a report in each package, use a pattern like `packages/*/coverage/lcov.info`. The paths in a report can be relative to the package or to the workspace folder. Reports inside `node_modules` are only used if the pattern contains `node_modules`.
+For a monorepo with a report in each package, use a pattern like `packages/*/coverage/lcov.info`. The paths in a report can be relative to the workspace folder or to the package. Reports inside `node_modules` are only used if the pattern contains `node_modules`.
 
 ### Colors
 

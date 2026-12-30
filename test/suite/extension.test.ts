@@ -1,5 +1,5 @@
 import * as assert from "assert";
-import { chmod, rm } from "fs/promises";
+import { chmod, rm, utimes } from "fs/promises";
 import { join } from "path";
 import {
   CancellationToken,
@@ -9,6 +9,8 @@ import {
   Position,
   StatusBarItem,
   Uri,
+  ViewColumn,
+  window,
   workspace,
 } from "vscode";
 import { ExtensionExports } from "../../src/extension";
@@ -16,9 +18,11 @@ import {
   changeFiles,
   changeFilesAndWait,
   eventually,
+  move,
   next,
   openFile,
   record,
+  recordHighlights,
   restoreFiles,
   restoreSettings,
   root,
@@ -43,6 +47,12 @@ suite("code-coverage", function () {
     );
   const nextBadgeRefresh = () =>
     next(extension.fileCoverageInfoProvider.onDidChangeFileDecorations);
+
+  suiteSetup(async () => {
+    // Copying or checking out the example can leave its report older than its source files
+    const now = new Date();
+    await utimes(join(root, "coverage/lcov.info"), now, now);
+  });
 
   setup(async () => {
     extension = await extensions
@@ -70,7 +80,8 @@ suite("code-coverage", function () {
     );
   });
 
-  test("does not hide the status bar item while switching tabs", async () => {
+  test("does not hide the status bar item while switching tabs", async function () {
+    this.retries(2); // a very busy computer can take too long to switch
     const calls = recordVisibility(extension.statusBar);
 
     await openFile("test.ts");
@@ -91,20 +102,24 @@ suite("code-coverage", function () {
   });
 
   test("Hide stays in effect after switching tabs", async () => {
+    const highlights = recordHighlights();
     await updateSetting("markiscodecoverage.enableDecorations", true);
+    await eventually(
+      () => highlights(uri("index.ts"))?.length === 1,
+      "initial highlight",
+    );
     const calls = recordVisibility(extension.statusBar);
 
     await hide();
+    assert.deepStrictEqual(highlights(uri("index.ts")), []);
     await openFile("test.ts");
-    const editor = await openFile("index.ts");
+    await openFile("index.ts");
     await sleep(300);
 
     assert.deepStrictEqual(
       {
         problems: uncoveredBlocks("index.ts"),
-        highlights: extension.coverageDecorations.decorationsFor(
-          editor.document,
-        ),
+        highlights: highlights(uri("index.ts")),
         badge: badge("index.ts"),
         statusBar: calls.pop(),
       },
@@ -117,19 +132,62 @@ suite("code-coverage", function () {
     );
   });
 
+  test("highlights the uncovered lines in every visible editor", async () => {
+    await changeFiles({
+      "coverage/lcov.info":
+        record("index.ts", { 5: 1, 6: 0 }) + record("test.ts", { 1: 0, 2: 0 }),
+    });
+    const highlights = recordHighlights();
+    await updateSetting("markiscodecoverage.enableDecorations", true);
+    await settle(); // so that only opening the editor can add its highlights
+
+    await openFile("test.ts", ViewColumn.Two);
+    await eventually(
+      () => highlights(uri("test.ts"))?.length === 1,
+      "highlight in the second editor",
+    );
+
+    assert.deepStrictEqual(highlights(uri("index.ts")), [[6, 6]]);
+    assert.deepStrictEqual(highlights(uri("test.ts")), [[1, 2]]);
+  });
+
   test("clears a file's results once it is edited", async () => {
     await settle();
+    const highlights = recordHighlights();
     await updateSetting("markiscodecoverage.enableDecorations", true);
     const editor = await openFile("index.ts");
-    const highlights = () =>
-      extension.coverageDecorations.decorationsFor(editor.document);
-    await eventually(() => highlights().length === 1, "initial highlight");
+    await eventually(
+      () => highlights(uri("index.ts"))?.length === 1,
+      "initial highlight",
+    );
 
     await editor.edit((edit) => edit.insert(new Position(0, 0), "// new\n"));
     await sleep(300);
 
     assert.deepStrictEqual(uncoveredBlocks("index.ts"), []);
-    assert.deepStrictEqual(highlights(), []);
+    assert.deepStrictEqual(highlights(uri("index.ts")), []);
+  });
+
+  test("keeps an edited file's results hidden until it has a newer report", async () => {
+    await changeFiles({
+      "edited.ts": "export {};\n",
+      "coverage/lcov.info": record("edited.ts", { 1: 0 }),
+    });
+    await show();
+    const editor = await openFile("edited.ts");
+    await editor.edit((edit) => edit.insert(new Position(0, 0), "// new\n"));
+    await editor.document.save();
+
+    await changeFiles({
+      "coverage/lcov-other.info": record("test.ts", { 1: 0 }),
+    });
+    await show();
+    assert.deepStrictEqual(uncoveredBlocks("test.ts"), [[1, 1]]);
+    assert.deepStrictEqual(uncoveredBlocks("edited.ts"), []);
+
+    await changeFiles({ "coverage/lcov.info": record("edited.ts", { 2: 0 }) });
+    await show();
+    assert.deepStrictEqual(uncoveredBlocks("edited.ts"), [[2, 2]]);
   });
 
   test("keeps an unsaved file's results hidden when a report changes", async () => {
@@ -150,6 +208,8 @@ suite("code-coverage", function () {
   });
 
   test("does not confuse a file with its old version in a diff", async () => {
+    await settle();
+    const highlights = recordHighlights();
     await updateSetting("markiscodecoverage.enableDecorations", true);
     const { document } = await openFile("index.ts");
     // Like git: documents, this one has the path of the file but another scheme
@@ -162,14 +222,15 @@ suite("code-coverage", function () {
     const oldVersion = await workspace.openTextDocument(
       document.uri.with({ scheme: "old" }),
     );
+    await window.showTextDocument(oldVersion, ViewColumn.Two);
     content = "older";
     contentChange.fire(oldVersion.uri);
     await eventually(() => oldVersion.getText() === content, "content change");
     provider.dispose();
+    await sleep(300);
 
-    const { coverageDecorations } = extension;
-    assert.deepStrictEqual(coverageDecorations.decorationsFor(oldVersion), []);
-    assert.strictEqual(coverageDecorations.decorationsFor(document).length, 1);
+    assert.deepStrictEqual(highlights(oldVersion.uri), []);
+    assert.deepStrictEqual(highlights(document.uri), [[6, 6]]);
   });
 
   test("applies a new coverageThreshold to the explorer badges", async () => {
@@ -199,7 +260,9 @@ suite("code-coverage", function () {
     });
   });
 
-  test("loads the other reports when one can't be read", async () => {
+  test("loads the other reports when one can't be read", async function () {
+    // Windows has no permission to take away
+    if (process.platform === "win32") return this.skip();
     await changeFiles({
       "coverage/lcov.info": record("index.ts", { 2: 0 }),
       "coverage/lcov-locked.info": record("test.ts", { 1: 0 }),
@@ -267,6 +330,19 @@ suite("code-coverage", function () {
     await eventually(
       () => uncoveredBlocks("index.ts").length === 0,
       "problems cleared",
+    );
+  });
+
+  test("loads a report that arrives along with its folder", async () => {
+    await changeFiles({ "new/lcov.info": record("index.ts", { 2: 0 }) });
+    await updateSetting("markiscodecoverage.searchCriteria", "other/*.info");
+    await settle();
+
+    await move("new", "other");
+
+    await eventually(
+      () => uncoveredBlocks("index.ts")[0]?.[0] === 2,
+      "report in the new folder",
     );
   });
 
@@ -355,6 +431,7 @@ suite("code-coverage", function () {
       "added/file.ts": "export {};\n",
       "added/coverage/lcov.info": record("file.ts", { 1: 0 }),
     });
+    await settle();
 
     const added = next(workspace.onDidChangeWorkspaceFolders);
     workspace.updateWorkspaceFolders(1, 0, { uri: uri("added") });
@@ -374,7 +451,9 @@ suite("code-coverage", function () {
   test("resolves paths from the package a report belongs to", async () => {
     await changeFiles({
       "packages/a/index.ts": "export {};\n", // the workspace folder has one too
-      "packages/a/coverage/lcov.info": record("index.ts", { 1: 0 }),
+      "packages/a/a.ts": "export {};\n",
+      "packages/a/coverage/lcov.info":
+        record("index.ts", { 1: 0 }) + record("a.ts", { 1: 0 }),
       "packages/b/src/b.ts": "export {};\n",
       "packages/b/coverage/lcov.info": record("src/b.ts", { 1: 0 }),
     });
@@ -386,7 +465,7 @@ suite("code-coverage", function () {
 
     assert.deepStrictEqual(uncoveredBlocks("packages/a/index.ts"), [[1, 1]]);
     assert.deepStrictEqual(uncoveredBlocks("packages/b/src/b.ts"), [[1, 1]]);
-    assert.strictEqual(extension.coverageByFile.size, 2);
+    assert.strictEqual(extension.coverageByFile.size, 3);
   });
 
   test("resolves a package's report from the workspace folder if the paths start there", async () => {
@@ -401,6 +480,20 @@ suite("code-coverage", function () {
     await show();
 
     assert.deepStrictEqual(uncoveredBlocks("packages/a/index.ts"), [[1, 1]]);
+  });
+
+  test("prefers the workspace folder over a copy of the files next to the report", async () => {
+    await changeFiles({
+      "dist/index.ts": "export {};\n",
+      "dist/coverage/lcov.info": record("index.ts", { 2: 0 }),
+    });
+    await updateSetting(
+      "markiscodecoverage.searchCriteria",
+      "dist/coverage/lcov.info",
+    );
+    await show();
+
+    assert.deepStrictEqual(uncoveredBlocks("index.ts"), [[2, 2]]);
   });
 
   test("matches Windows paths whatever the case of the drive letter", async function () {

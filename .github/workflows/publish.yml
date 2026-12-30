@@ -23,7 +23,8 @@ jobs:
       - uses: actions/setup-node@v7
         with:
           node-version: 24
-      - run: npm ci
+      # This job can sign in to the Marketplace, so don't let dependencies run install scripts
+      - run: npm ci --ignore-scripts
 
       # This needs a Trusted Publishing policy for publish.yml on the Marketplace:
       # https://code.visualstudio.com/api/working-with-extensions/publishing-extension

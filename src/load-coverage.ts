@@ -20,11 +20,13 @@ export async function loadCoverage(
 ): Promise<LoadedCoverage> {
   const reports: string[] = [];
   const hitsByFile = new Map<string, Map<number, number>>();
+  const reportedAt = new Map<string, number>();
 
   for (const folder of workspace.workspaceFolders ?? []) {
     for (const report of await findReports(folder, searchCriteria)) {
       reports.push(report);
       try {
+        const { mtimeMs } = await fs.stat(report);
         const records = parseLcov(await fs.readFile(report, "utf8"));
         if (!records.length) log(`${report} has no coverage data`);
 
@@ -35,6 +37,10 @@ export async function loadCoverage(
           const { fsPath } = Uri.file(path);
           const hits = hitsByFile.get(fsPath) ?? new Map<number, number>();
           hitsByFile.set(fsPath, hits);
+          reportedAt.set(
+            fsPath,
+            Math.max(mtimeMs, reportedAt.get(fsPath) ?? 0),
+          );
           for (const { line, hit } of lines) {
             hits.set(line, (hits.get(line) ?? 0) + hit);
           }
@@ -51,12 +57,13 @@ export async function loadCoverage(
     const hit = details.filter((line) => line.hit > 0).length;
     coverageByFile.set(file, {
       lines: { found: details.length, hit, details },
+      reportedAt: reportedAt.get(file)!,
     });
   });
   return { reports, coverageByFile };
 }
 
-async function findReports(
+export async function findReports(
   folder: WorkspaceFolder,
   searchCriteria: string,
 ): Promise<string[]> {
@@ -75,9 +82,8 @@ async function findReports(
 }
 
 /**
- * Relative paths start at the directory the tests ran in. In a monorepo that is often a
- * package instead of the workspace folder, so this picks the directory that has the most of
- * the report's files, and of those the one closest to the report.
+ * Relative paths start at the directory the tests ran in. That is the workspace folder, unless
+ * a directory closer to the report has more of its files, like a package in a monorepo.
  */
 function findBaseDir(
   folder: string,
@@ -88,15 +94,19 @@ function findBaseDir(
     .map(({ file }) => file)
     .filter((file) => !isAbsolute(file))
     .slice(0, 50);
-  let baseDir = folder;
-  let mostFound = 0;
+  const countFiles = (dir: string) =>
+    files.filter((file) => existsSync(join(dir, file))).length;
 
-  for (let dir = dirname(report); ; dir = dirname(dir)) {
-    const found = files.filter((file) => existsSync(join(dir, file))).length;
+  let baseDir = folder;
+  let mostFound = countFiles(folder);
+  let dir = dirname(report);
+  while (dir !== folder && dir !== dirname(dir)) {
+    const found = countFiles(dir);
     if (found > mostFound) {
       baseDir = dir;
       mostFound = found;
     }
-    if (dir === folder || dir === dirname(dir)) return baseDir;
+    dir = dirname(dir);
   }
+  return baseDir;
 }
