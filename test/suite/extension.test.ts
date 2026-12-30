@@ -41,6 +41,7 @@ suite("code-coverage", function () {
   this.timeout(30000);
 
   let extension: ExtensionExports;
+  let logged: string[];
 
   const show = () => commands.executeCommand("code-coverage.show");
   const hide = () => commands.executeCommand("code-coverage.hide");
@@ -62,11 +63,14 @@ suite("code-coverage", function () {
     extension = await extensions
       .getExtension("markis.code-coverage")!
       .activate();
+    logged = recordOutput(extension.output);
     await openFile("index.ts");
     await show();
   });
 
-  teardown(async () => {
+  teardown(async function () {
+    // This can explain a failure that is hard to repeat
+    if (this.currentTest?.isFailed()) console.log(logged.join("\n"));
     await commands.executeCommand("workbench.action.files.revert");
     await commands.executeCommand("workbench.action.closeAllEditors");
     await restoreSettings();
