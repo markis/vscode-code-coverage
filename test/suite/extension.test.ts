@@ -1184,12 +1184,23 @@ suite("code-coverage", function () {
       const { length } = runs.endedRuns;
       assert.strictEqual(runs.endedRuns[length - 1].request, request);
 
-      const running = profile.runHandler(request, {} as CancellationToken);
+      let running = profile.runHandler(request, {} as CancellationToken);
       await hide();
       await running;
 
       assert.deepStrictEqual(runs.files(), {});
       assert.strictEqual(runs.controllers.size, 0);
+
+      // This run belongs to the old controller, and Show creates a new one
+      await show();
+      const newProfile =
+        runs.endedRuns[runs.endedRuns.length - 1].request.profile!;
+      running = newProfile.runHandler(request, {} as CancellationToken);
+      await hide();
+      await show();
+      await running;
+
+      assert.deepStrictEqual(runs.files(), { "index.ts": "0 of 1" });
     });
   });
 

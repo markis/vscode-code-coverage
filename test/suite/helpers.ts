@@ -291,8 +291,9 @@ export function recordTestRuns() {
     const controller = original(id, label);
     controllers.add(id);
     const { createTestRun, dispose } = controller;
+    let isDisposed = false;
     controller.createTestRun = (request, name, persist) => {
-      assert.ok(controllers.has(id), "the controller is already disposed");
+      assert.ok(!isDisposed, "the controller is already disposed");
       const run = createTestRun.call(controller, request, name, persist);
       const files = new Map<string, FileCoverage>();
       return {
@@ -308,6 +309,7 @@ export function recordTestRuns() {
       };
     };
     controller.dispose = () => {
+      isDisposed = true;
       controllers.delete(id);
       dispose.call(controller);
     };
