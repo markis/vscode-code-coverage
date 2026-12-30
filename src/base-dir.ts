@@ -2,6 +2,13 @@ import { existsSync } from "fs";
 import { dirname, isAbsolute, join, normalize, sep } from "path";
 import { RelativePattern, workspace, WorkspaceFolder } from "vscode";
 
+interface Candidate {
+  dir: string;
+  /** How many of the files it has */
+  found: number;
+  sameNames: number;
+}
+
 // The directories that were found by searching, by report
 const foundDirs = new Map<string, string>();
 
@@ -21,7 +28,7 @@ export async function findBaseDir(
   const sample = files.slice(0, 50);
   const countFiles = (dir: string) =>
     sample.filter((file) => existsSync(join(dir, file))).length;
-  const hasMostFiles = (dir: string) => countFiles(dir) * 2 > sample.length;
+  const isMost = (found: number) => found * 2 > sample.length;
 
   const root = folder.uri.fsPath;
   let baseDir = root;
@@ -35,33 +42,39 @@ export async function findBaseDir(
     }
     dir = dirname(dir);
   }
-  if (hasMostFiles(baseDir)) return baseDir;
+  if (isMost(mostFound)) return baseDir;
 
   // Don't search again on every reload if the last result still has all of the files
   const lastFound = foundDirs.get(report);
   if (lastFound && countFiles(lastFound) === sample.length) return lastFound;
 
-  const dirs = await searchDirs(folder, report, files);
-  const [first, second] = dirs.filter(({ dir }) => hasMostFiles(dir));
+  const candidates = (await searchDirs(folder, report, files))
+    .slice(0, 20) // it takes time to check all of the files
+    .map((candidate) => ({ ...candidate, found: countFiles(candidate.dir) }))
+    .filter(({ found }) => isMost(found))
+    .sort(compareCandidates);
+  const [first, second] = candidates;
   if (!first) return baseDir;
   // The results of another package would be misleading, so don't guess
-  if (first.found === second?.found && first.sameNames === second.sameNames) {
-    return baseDir;
-  }
+  if (second && compareCandidates(first, second) === 0) return baseDir;
   foundDirs.set(report, first.dir);
   return first.dir;
 }
 
 /**
- * Searches the workspace folder for directories that have some of the files. The one with the
- * most files comes first. A tie goes to the one named like the report's directory, e.g. apps/web
- * for coverage/apps/web/lcov.info.
+ * The directory with the most files comes first. A tie goes to the one named like the report's
+ * directory, e.g. apps/web for coverage/apps/web/lcov.info.
  */
+function compareCandidates(a: Candidate, b: Candidate): number {
+  return b.found - a.found || b.sameNames - a.sameNames;
+}
+
+/** Searches the workspace folder for directories that have some of the first files. */
 async function searchDirs(
   folder: WorkspaceFolder,
   report: string,
   files: string[],
-): Promise<Array<{ dir: string; found: number; sameNames: number }>> {
+): Promise<Candidate[]> {
   // Leave out the names that would mean something else in a glob pattern, and don't use too
   // many: VS Code finds nothing at all if the pattern is longer than about 5000 characters
   const names = files
@@ -87,7 +100,7 @@ async function searchDirs(
     dir,
     found,
     sameNames: countSameNames(dir, dirname(report)),
-  })).sort((a, b) => b.found - a.found || b.sameNames - a.sameNames);
+  })).sort(compareCandidates);
 }
 
 /** Counts the names that two paths have in common at the end. */

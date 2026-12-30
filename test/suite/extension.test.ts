@@ -574,17 +574,18 @@ suite("code-coverage", function () {
 
   test("finds the package that has the most files of a report", async () => {
     await changeFiles({
-      "apps/shop/src/cart.ts": "export {};\n",
+      "apps/shop/src/{cart.ts": "export {};\n",
       "apps/shop/src/main.ts": "export {};\n",
       "apps/shop/src/{id.ts": "export {};\n",
       "apps/web/src/main.ts": "export {};\n", // has most of the files too
       "apps/web/src/{id.ts": "export {};\n",
-      "node_modules/web/src/cart.ts": "export {};\n",
+      "node_modules/web/src/{cart.ts": "export {};\n",
       "node_modules/web/src/main.ts": "export {};\n",
+      "node_modules/web/src/{id.ts": "export {};\n",
       "coverage/web/lcov.info":
         record("src/{id.ts", { 1: 0 }) +
         record("src/main.ts", { 2: 0 }) +
-        record("src/cart.ts", { 3: 0 }),
+        record("src/{cart.ts", { 3: 0 }),
     });
     await updateSetting(
       "markiscodecoverage.searchCriteria",
@@ -594,7 +595,26 @@ suite("code-coverage", function () {
 
     assert.deepStrictEqual(uncoveredBlocks("apps/shop/src/{id.ts"), [[1, 1]]);
     assert.deepStrictEqual(uncoveredBlocks("apps/shop/src/main.ts"), [[2, 2]]);
-    assert.deepStrictEqual(uncoveredBlocks("apps/shop/src/cart.ts"), [[3, 3]]);
+    assert.deepStrictEqual(uncoveredBlocks("apps/shop/src/{cart.ts"), [[3, 3]]);
+  });
+
+  test("finds the package of a report next to an older copy of it", async () => {
+    // The search only looks for the first 20 files
+    const files = Array.from({ length: 30 }, (_, i) => `src/file${i}.ts`);
+    const older = files.slice(0, 20);
+    await changeFiles({
+      ...Object.fromEntries(files.map((file) => [`apps/web/${file}`, "\n"])),
+      ...Object.fromEntries(older.map((file) => [`apps/old/${file}`, "\n"])),
+      "reports/lcov.info": files.map((file) => record(file, { 1: 0 })).join(""),
+    });
+    await updateSetting(
+      "markiscodecoverage.searchCriteria",
+      "reports/lcov.info",
+    );
+    await show();
+
+    assert.deepStrictEqual(uncoveredBlocks("apps/web/src/file0.ts"), [[1, 1]]);
+    assert.deepStrictEqual(uncoveredBlocks("apps/old/src/file0.ts"), []);
   });
 
   test("finds the package of a report if the workspace folder has one of its files", async () => {
