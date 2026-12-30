@@ -78,14 +78,15 @@ suite("loadCoverage", () => {
   });
 
   test("logs which packages a report could belong to", async () => {
+    // The package of a report is remembered, so don't use the path of a report in another test
     await changeFiles({
       "packages/a/src/main.ts": "export {};\n",
       "packages/b/src/main.ts": "export {};\n",
-      "reports/lcov.info": record("src/main.ts", { 1: 0 }),
+      "reports/packages.info": record("src/main.ts", { 1: 0 }),
     });
 
-    const report = path("reports/lcov.info");
-    assert.deepStrictEqual(await log("reports/lcov.info"), [
+    const report = path("reports/packages.info");
+    assert.deepStrictEqual(await log("reports/packages.info"), [
       `${report} could belong to ${path("packages/a")} or ${path("packages/b")}`,
       `Loaded 1 file from ${report}, but ${path("src/main.ts")} doesn't exist`,
     ]);
@@ -95,12 +96,12 @@ suite("loadCoverage", () => {
     await changeFiles({
       "packages/a/src/main.ts": "export {};\n",
       "packages/b/src/main.ts": "export {};\n",
-      "reports/lcov.info":
+      "reports/packages.info":
         record("src/main.ts", { 1: 0 }) + record("src/old.ts", { 1: 0 }),
     });
 
-    assert.deepStrictEqual(await log("reports/lcov.info"), [
-      `Loaded 2 files from ${path("reports/lcov.info")}, ` +
+    assert.deepStrictEqual(await log("reports/packages.info"), [
+      `Loaded 2 files from ${path("reports/packages.info")}, ` +
         `but 2 of them don't exist, like ${path("src/main.ts")}`,
     ]);
   });
