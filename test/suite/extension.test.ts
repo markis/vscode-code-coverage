@@ -146,6 +146,8 @@ suite("code-coverage", function () {
       "coverage/lcov.info":
         record("index.ts", { 5: 1, 6: 0 }) + record("test.ts", { 1: 0, 2: 0 }),
     });
+    await show();
+    assert.deepStrictEqual(uncoveredBlocks("test.ts"), [[1, 2]]);
     const highlights = recordHighlights();
     await updateSetting("markiscodecoverage.enableDecorations", true);
     await settle(); // so that only opening the editor can add its highlights
