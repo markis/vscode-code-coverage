@@ -1,4 +1,4 @@
-import { promises as fs } from "fs";
+import { existsSync, promises as fs } from "fs";
 import { isAbsolute, join, relative, sep } from "path";
 import { RelativePattern, Uri, workspace, WorkspaceFolder } from "vscode";
 import { findBaseDir } from "./base-dir";
@@ -20,7 +20,8 @@ interface FileHits {
 
 /**
  * Finds the reports in the workspace and combines them: a line or branch is covered if any
- * report covers it. Reports that can't be used are logged and don't affect the others.
+ * report covers it. Reports that can't be used don't affect the others. The log tells why
+ * results may be missing.
  */
 export async function loadCoverage(
   searchCriteria: string,
@@ -30,23 +31,33 @@ export async function loadCoverage(
   const hitsByFile = new Map<string, FileHits>();
 
   for (const folder of workspace.workspaceFolders ?? []) {
-    for (const report of await findReports(folder, searchCriteria)) {
+    const found = await findReports(folder, searchCriteria);
+    if (!found.length) {
+      log(`No reports match ${searchCriteria} in ${folder.uri.fsPath}`);
+    }
+    for (const report of found) {
       reports.push(report);
       try {
         const { mtimeMs } = await fs.stat(report);
         const records = parseLcov(await fs.readFile(report, "utf8"));
-        if (!records.length) log(`${report} has no coverage data`);
+        if (!records.length) {
+          log(`${report} has no coverage data`);
+          continue;
+        }
 
+        const files = new Set<string>();
         const baseDir = await findBaseDir(
           folder,
           report,
           records.map(({ file }) => file),
+          log,
         );
         for (const record of records) {
           const { file, lines } = record;
           const path = isAbsolute(file) ? file : join(baseDir, file);
           // Uri.file() normalizes the path the way VS Code does for open documents
           const { fsPath } = Uri.file(path);
+          files.add(fsPath);
           const hits: FileHits = hitsByFile.get(fsPath) ?? {
             lines: new Map(),
             records: [],
@@ -59,6 +70,7 @@ export async function loadCoverage(
             hits.lines.set(line, (hits.lines.get(line) ?? 0) + hit);
           }
         }
+        log(describeReport(report, Array.from(files)));
       } catch (error) {
         log(`Couldn't read ${report}: ${error}`);
       }
@@ -76,6 +88,15 @@ export async function loadCoverage(
     });
   });
   return { reports, coverageByFile };
+}
+
+function describeReport(report: string, files: string[]): string {
+  const count = files.length === 1 ? "1 file" : `${files.length} files`;
+  // A few files are enough to notice paths that are wrong
+  const missing = files.slice(0, 50).find((file) => !existsSync(file));
+  return missing
+    ? `Loaded ${count} from ${report}, but files like ${missing} don't exist`
+    : `Loaded ${count} from ${report}`;
 }
 
 export async function findReports(

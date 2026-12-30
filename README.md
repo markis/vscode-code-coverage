@@ -60,7 +60,7 @@ These are the background of uncovered lines, their marks in the scroll bar, and 
 
 * **The results of a file disappear when you edit it.** The line numbers in the report no longer match the file. The results come back when you save the file and run your tests again.
 
-* **A report is missing.** Select "Code Coverage" in the Output panel to see which reports could not be used.
+* **Results are missing.** Select "Code Coverage" in the Output panel. It lists the reports that were loaded, and why results are left out. If files from a report don't exist, their paths may come from another computer or a container, like `/app/src/index.ts`.
 
 ## Commands
 

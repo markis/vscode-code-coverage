@@ -24,6 +24,7 @@ import {
   openFile,
   record,
   recordHighlights,
+  recordOutput,
   recordSearches,
   restoreFiles,
   restoreSettings,
@@ -218,6 +219,41 @@ suite("code-coverage", function () {
     );
 
     assert.deepStrictEqual(uncoveredBlocks("index.ts"), []);
+  });
+
+  test("logs whose results stay hidden after a reload", async () => {
+    await changeFiles({
+      "edited.ts": "export {};\n",
+      "coverage/lcov.info": record("edited.ts", { 1: 0 }),
+    });
+    await settle();
+    const { fsPath } = uri("edited.ts");
+    const output = recordOutput(extension.output);
+    const reload = async () => {
+      output.length = 0;
+      await show();
+      const messages = output.map((line) => line.replace(/^\[.+?\] /, ""));
+      return Array.from(new Set(messages)); // there may be more than one reload
+    };
+    const loaded = `Loaded 1 file from ${uri("coverage/lcov.info").fsPath}`;
+
+    const other = await openFile("index.ts"); // it has no results to hide
+    await other.edit((edit) => edit.insert(new Position(0, 0), "// new\n"));
+    assert.deepStrictEqual(await reload(), [loaded]);
+    await commands.executeCommand("workbench.action.files.revert");
+
+    const editor = await openFile("edited.ts");
+    await editor.edit((edit) => edit.insert(new Position(0, 0), "// new\n"));
+    assert.deepStrictEqual(await reload(), [
+      loaded,
+      `${fsPath} has unsaved changes, so its results are hidden`,
+    ]);
+
+    await editor.document.save();
+    assert.deepStrictEqual(await reload(), [
+      loaded,
+      `${fsPath} is newer than its report, so its results are hidden`,
+    ]);
   });
 
   test("does not confuse a file with its old version in a diff", async () => {

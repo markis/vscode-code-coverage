@@ -6,6 +6,7 @@ import {
   DecorationOptions,
   Event,
   languages,
+  OutputChannel,
   RelativePattern,
   TextEditor,
   TextEditorDecorationType,
@@ -104,6 +105,20 @@ export async function updateSetting(name: string, value: unknown) {
 export async function restoreSettings() {
   for (const name of changedSettings) await updateSetting(name, undefined);
   changedSettings.clear();
+}
+
+/** Records the lines written to an output channel until restoreFiles() is called. */
+export function recordOutput(channel: OutputChannel): string[] {
+  const original = channel.appendLine;
+  const lines: string[] = [];
+  channel.appendLine = (line) => {
+    lines.push(line);
+    original.call(channel, line);
+  };
+  undoChanges.push(async () => {
+    channel.appendLine = original;
+  });
+  return lines;
 }
 
 /** Records the patterns that files are searched with until restoreFiles() is called. */

@@ -7,6 +7,7 @@ import {
   Disposable,
   ExtensionContext,
   languages,
+  OutputChannel,
   Range,
   RelativePattern,
   StatusBarItem,
@@ -29,6 +30,7 @@ import { debounce } from "./utils";
 export interface ExtensionExports {
   coverageByFile: Map<string, Coverage>;
   onCommand: (cmd: string) => Promise<void>;
+  output: OutputChannel;
   statusBar: StatusBarItem;
   coverageDecorations: CoverageDecorations;
   fileCoverageInfoProvider: FileCoverageInfoProvider;
@@ -161,6 +163,10 @@ export async function activate(
     }
   }
 
+  function log(message: string) {
+    output.appendLine(`[${new Date().toLocaleTimeString()}] ${message}`);
+  }
+
   // Load the reports again. This waits for the previous refresh, which could otherwise
   // finish last and bring back old results.
   function refresh(): Promise<void> {
@@ -168,7 +174,7 @@ export async function activate(
       .then(async () => {
         const loaded = await loadCoverage(
           extensionConfiguration.searchCriteria,
-          (message) => output.appendLine(message),
+          log,
         );
         const stillEdited = await findFilesNewerThanReport(
           editedFiles,
@@ -181,15 +187,22 @@ export async function activate(
           coverageByFile.set(file, coverage),
         );
         editedFiles.clear();
-        for (const file of stillEdited) editedFiles.add(file);
+        for (const file of stillEdited) {
+          editedFiles.add(file);
+          log(`${file} is newer than its report, so its results are hidden`);
+        }
         // The tests that wrote the reports can't have run with changes that aren't saved
         for (const { isDirty, uri } of workspace.textDocuments) {
-          if (isDirty && uri.scheme === "file") editedFiles.add(uri.fsPath);
+          if (!isDirty || uri.scheme !== "file") continue;
+          editedFiles.add(uri.fsPath);
+          if (coverageByFile.has(uri.fsPath)) {
+            log(`${uri.fsPath} has unsaved changes, so its results are hidden`);
+          }
         }
         render();
       })
       .catch((error) => {
-        output.appendLine(`Couldn't load the coverage reports: ${error}`);
+        log(`Couldn't load the coverage reports: ${error}`);
       });
     return lastRefresh;
   }
@@ -296,6 +309,7 @@ export async function activate(
   return {
     coverageByFile,
     onCommand,
+    output,
     statusBar,
     coverageDecorations,
     fileCoverageInfoProvider,
