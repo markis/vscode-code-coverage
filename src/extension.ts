@@ -69,10 +69,9 @@ export async function activate(
     findNewReports,
     200,
   );
-  // There is no active editor for a moment when switching tabs, which would make this flicker
-  const [updateStatusBarSoon, updateStatusBarSoonTeardown] = debounce(
+  const [updateStatusBarLater, updateStatusBarLaterTeardown] = debounce(
     updateStatusBar,
-    50,
+    500,
   );
 
   context.subscriptions.push(
@@ -84,7 +83,7 @@ export async function activate(
     fileCoverageInfoProvider,
     refreshSoonTeardown,
     findNewReportsSoonTeardown,
-    updateStatusBarSoonTeardown,
+    updateStatusBarLaterTeardown,
     { dispose: disposeWatchers },
     window.registerFileDecorationProvider(fileCoverageInfoProvider),
     commands.registerCommand(`${packageInfo.name}.hide`, onHideCoverage),
@@ -105,7 +104,11 @@ export async function activate(
     workspace.onDidChangeWorkspaceFolders(searchReports),
     workspace.onDidChangeTextDocument(onEdit),
     window.onDidChangeVisibleTextEditors(() => coverageDecorations.update()),
-    window.onDidChangeActiveTextEditor(() => updateStatusBarSoon()),
+    window.onDidChangeActiveTextEditor((editor) =>
+      // There is no editor for a moment when switching tabs. Hiding the item right away would
+      // make it flicker.
+      editor ? updateStatusBar() : updateStatusBarLater(),
+    ),
   );
 
   // Run the main routine at activation time as well

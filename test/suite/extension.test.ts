@@ -85,13 +85,21 @@ suite("code-coverage", function () {
     this.retries(2); // a very busy computer can take too long to switch
     const calls = recordVisibility(extension.statusBar);
 
+    // There is no active editor in between. This is what a slow switch looks like.
+    await commands.executeCommand("workbench.action.closeActiveEditor");
+    await sleep(100);
     await openFile("test.ts");
-    await eventually(
-      () => extension.statusBar.text === "Coverage: 3/3 lines",
-      "status bar text of the other tab",
-    );
 
+    assert.strictEqual(extension.statusBar.text, "Coverage: 3/3 lines");
     assert.ok(!calls.includes("hide"), calls.join());
+  });
+
+  test("hides the status bar item after the last editor is closed", async () => {
+    const calls = recordVisibility(extension.statusBar);
+
+    await commands.executeCommand("workbench.action.closeAllEditors");
+
+    await eventually(() => calls.pop() === "hide", "status bar item hidden");
   });
 
   test("Hide removes the results and Show brings them back", async () => {
