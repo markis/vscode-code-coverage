@@ -15,11 +15,7 @@ import {
   window,
   workspace,
 } from "vscode";
-import {
-  countUncoveredBranches,
-  Coverage,
-  getUncoveredRanges,
-} from "./coverage-info";
+import { Coverage, getUncoveredRanges } from "./coverage-info";
 import {
   CONFIG_OPTION_SEARCH_CRITERIA,
   CONFIG_SECTION_NAME,
@@ -261,11 +257,16 @@ export async function activate(
       createProblem(first, last, first === last ? "line" : "lines"),
     );
     if (extensionConfiguration.enableBranchCoverage) {
-      countUncoveredBranches(coverage).forEach((count, line) =>
-        problems.push(
-          createProblem(line, line, count > 1 ? `${count} branches` : "branch"),
-        ),
+      const { details } = coverage.lines;
+      const uncoveredLines = new Set(
+        details.filter(({ hit }) => hit === 0).map(({ line }) => line),
       );
+      coverage.uncoveredBranches.forEach((count, line) => {
+        // If the next line didn't run, it is the block that this line didn't enter
+        if (uncoveredLines.has(line + 1)) return;
+        const branches = count > 1 ? `${count} branches` : "branch";
+        problems.push(createProblem(line, line, branches));
+      });
     }
     return problems;
   }

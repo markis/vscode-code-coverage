@@ -323,8 +323,9 @@ suite("code-coverage", function () {
   });
 
   test("reports the branches that no test takes", async () => {
+    const hits = { 1: 1, 2: 1, 5: 1, 7: 1, 8: 0 };
     await changeFiles({
-      "coverage/lcov.info": record("index.ts", { 1: 1, 2: 1, 5: 1, 6: 0 }, [
+      "coverage/lcov.info": record("index.ts", hits, [
         "1,0,0,1", // an if that is always true: the else path isn't taken
         "1,0,1,0",
         "2,1,0,0",
@@ -332,22 +333,22 @@ suite("code-coverage", function () {
         "2,1,2,-",
         "5,2,0,1",
         "5,2,1,1",
-        "6,3,0,0", // the line is reported as uncovered already
-        "6,3,1,0",
+        "7,3,0,0", // the next line is reported as uncovered already
+        "7,3,1,1",
       ]),
     });
     await show();
 
-    assert.deepStrictEqual(uncoveredBranches("index.ts"), {
-      1: "branch not covered",
-      2: "2 branches not covered",
-    });
-    assert.deepStrictEqual(uncoveredBlocks("index.ts"), [[6, 6]]);
+    assert.deepStrictEqual(uncoveredBranches("index.ts"), [
+      [1, "branch not covered"],
+      [2, "2 branches not covered"],
+    ]);
+    assert.deepStrictEqual(uncoveredBlocks("index.ts"), [[8, 8]]);
   });
 
   test("combines the branches of several reports", async () => {
     await changeFiles({
-      "coverage/lcov-unit.info": record("index.ts", { 1: 1, 2: 0, 5: 1 }, [
+      "coverage/lcov.info": record("index.ts", { 1: 1, 2: 0, 5: 1 }, [
         "1,0,0,1",
         "1,0,1,0",
         "2,1,0,0", // the line didn't run, so this says nothing about its branches
@@ -363,9 +364,9 @@ suite("code-coverage", function () {
     });
     await show();
 
-    assert.deepStrictEqual(uncoveredBranches("index.ts"), {
-      5: "branch not covered",
-    });
+    assert.deepStrictEqual(uncoveredBranches("index.ts"), [
+      [5, "branch not covered"],
+    ]);
   });
 
   test("applies enableBranchCoverage to the reported branches", async () => {
@@ -373,12 +374,12 @@ suite("code-coverage", function () {
       "coverage/lcov.info": record("index.ts", { 1: 1 }, ["1,0,0,0"]),
     });
     await show();
-    assert.ok(uncoveredBranches("index.ts")[1]);
+    assert.strictEqual(uncoveredBranches("index.ts").length, 1);
 
     await updateSetting("markiscodecoverage.enableBranchCoverage", false);
 
     await eventually(
-      () => !uncoveredBranches("index.ts")[1],
+      () => uncoveredBranches("index.ts").length === 0,
       "problem of the branch removed",
     );
   });

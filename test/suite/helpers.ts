@@ -151,12 +151,11 @@ export function uncoveredBlocks(file: string): Array<[number, number]> {
 }
 
 /** The lines with branches reported as uncovered in the Problems panel. */
-export function uncoveredBranches(file: string): Record<number, string> {
-  const problems = languages
+export function uncoveredBranches(file: string): Array<[number, string]> {
+  return languages
     .getDiagnostics(uri(file))
     .filter(({ message }) => /^\[code-coverage\].* branch/.test(message))
     .map(({ range, message }) => [range.start.line + 1, message.slice(16)]);
-  return Object.fromEntries(problems);
 }
 
 /**

@@ -20,7 +20,11 @@ suite("FileCoverageInfoProvider", () => {
       new Map([
         [
           file.fsPath,
-          { lines: { found, hit, details: [] }, branches: [], reportedAt: 0 },
+          {
+            lines: { found, hit, details: [] },
+            uncoveredBranches: new Map(),
+            reportedAt: 0,
+          },
         ],
       ]),
     );
