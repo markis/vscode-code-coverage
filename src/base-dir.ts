@@ -41,8 +41,9 @@ export async function findBaseDir(
   const lastFound = foundDirs.get(report);
   if (lastFound && countFiles(lastFound) === sample.length) return lastFound;
 
-  const [first, second] = await searchDirs(folder, report, files);
-  if (!first || !hasMostFiles(first.dir)) return baseDir;
+  const dirs = await searchDirs(folder, report, files);
+  const [first, second] = dirs.filter(({ dir }) => hasMostFiles(dir));
+  if (!first) return baseDir;
   // The results of another package would be misleading, so don't guess
   if (first.found === second?.found && first.sameNames === second.sameNames) {
     return baseDir;

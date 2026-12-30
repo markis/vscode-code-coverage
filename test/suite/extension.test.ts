@@ -577,7 +577,8 @@ suite("code-coverage", function () {
       "apps/shop/src/cart.ts": "export {};\n",
       "apps/shop/src/main.ts": "export {};\n",
       "apps/shop/src/{id.ts": "export {};\n",
-      "apps/web/src/main.ts": "export {};\n",
+      "apps/web/src/main.ts": "export {};\n", // has most of the files too
+      "apps/web/src/{id.ts": "export {};\n",
       "node_modules/web/src/cart.ts": "export {};\n",
       "node_modules/web/src/main.ts": "export {};\n",
       "coverage/web/lcov.info":
@@ -692,6 +693,27 @@ suite("code-coverage", function () {
     await show();
 
     assert.deepStrictEqual(uncoveredBlocks("apps/web/src/main.ts"), []);
+  });
+
+  test("finds the package of a report if another one shares its searchable names", async () => {
+    await changeFiles({
+      "packages/a/src/main.ts": "export {};\n",
+      "packages/b/src/main.ts": "export {};\n",
+      "packages/b/src/[id].ts": "export {};\n",
+      "packages/b/src/[slug].ts": "export {};\n",
+      "coverage/unit/lcov.info":
+        record("src/main.ts", { 1: 0 }) +
+        record("src/[id].ts", { 1: 0 }) +
+        record("src/[slug].ts", { 1: 0 }),
+    });
+    await updateSetting(
+      "markiscodecoverage.searchCriteria",
+      "coverage/unit/lcov.info",
+    );
+    await show();
+
+    assert.deepStrictEqual(uncoveredBlocks("packages/b/src/main.ts"), [[1, 1]]);
+    assert.deepStrictEqual(uncoveredBlocks("packages/a/src/main.ts"), []);
   });
 
   test("does not guess which package a report belongs to", async () => {
