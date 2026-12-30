@@ -12,6 +12,20 @@ Code Coverage is a powerful Visual Studio Code extension that helps you analyze 
 
 * **Support for Multiple lcov File Formats:** Code Coverage supports multiple lcov file formats, enabling you to use your language's code coverage tools and seamlessly integrate them with the extension.
 
+## Compared With Coverage Gutters
+
+[Coverage Gutters](https://marketplace.visualstudio.com/items?itemName=ryanluker.vscode-coverage-gutters) also shows coverage reports in Visual Studio Code. It marks the lines of the files that you have open, while Code Coverage finds the uncovered lines of your whole project. You can also use both at the same time.
+
+| | Code Coverage | Coverage Gutters |
+| --- | --- | --- |
+| Uncovered lines | Listed in the Problems panel for all files, and underlined in the editor | Marked in the files that are open |
+| Covered lines | Marked if you show the results as [test coverage](#test-coverage) | Marked in the files that are open |
+| Files with low coverage | Badges in the Explorer, or percentages with [test coverage](#test-coverage) | Only the percentage of the active file, in the status bar |
+| When it starts | With Visual Studio Code | When you select "Watch", or with Visual Studio Code if you change a setting |
+| Files you have edited | Hides the results until you run the tests again | Keeps the marks, even if the line numbers have changed |
+| Report formats | lcov | lcov, Clover, Cobertura and JaCoCo |
+| Reports from another computer or a container | Only if they have relative paths | Yes, but absolute paths may need a setting |
+
 ## Getting Started
 
 To start using Code Coverage, follow these simple steps:
