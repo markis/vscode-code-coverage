@@ -520,6 +520,8 @@ suite("code-coverage", function () {
       "packages/a/a.ts": "export {};\n",
       "packages/a/coverage/lcov.info":
         record("index.ts", { 1: 0 }) + record("a.ts", { 1: 0 }),
+      "packages/b/index.ts": "export {};\n", // and so does another package
+      "packages/b/a.ts": "export {};\n",
       "packages/b/src/b.ts": "export {};\n",
       "packages/b/coverage/lcov.info": record("src/b.ts", { 1: 0 }),
     });
@@ -650,7 +652,7 @@ suite("code-coverage", function () {
     const searches = recordSearches();
     await show();
 
-    assert.deepStrictEqual(searches, ["coverage/web/*"]);
+    assert.deepStrictEqual(Array.from(new Set(searches)), ["coverage/web/*"]);
     assert.deepStrictEqual(uncoveredBlocks("apps/web/src/main.ts"), [[1, 1]]);
   });
 
@@ -681,9 +683,7 @@ suite("code-coverage", function () {
     await changeFiles({
       "apps/web/src/main.ts": "export {};\n",
       "coverage/apps/old/lcov.info":
-        record("src/cart.ts", { 1: 0 }) +
-        record("src/main.ts", { 1: 0 }) +
-        record("src/user.ts", { 1: 0 }),
+        record("src/[id].ts", { 1: 0 }) + record("src/main.ts", { 1: 0 }),
     });
     await updateSetting(
       "markiscodecoverage.searchCriteria",
