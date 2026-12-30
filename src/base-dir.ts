@@ -2,10 +2,13 @@ import { existsSync } from "fs";
 import { dirname, isAbsolute, join, normalize, sep } from "path";
 import { RelativePattern, workspace, WorkspaceFolder } from "vscode";
 
+// The directories that were found by searching, by report
+const foundDirs = new Map<string, string>();
+
 /**
  * Relative paths start at the directory the tests ran in. That is the workspace folder, unless
  * a directory closer to the report has more of its files, like a package in a monorepo. If none
- * of them have any, the report may be stored outside of the package it belongs to.
+ * of them have at least half of the files, the report may be stored outside of its package.
  */
 export async function findBaseDir(
   folder: WorkspaceFolder,
@@ -14,10 +17,10 @@ export async function findBaseDir(
 ): Promise<string> {
   const files = sourceFiles
     .filter((file) => !isAbsolute(file))
-    .slice(0, 50)
     .map((file) => normalize(file));
+  const sample = files.slice(0, 50);
   const countFiles = (dir: string) =>
-    files.filter((file) => existsSync(join(dir, file))).length;
+    sample.filter((file) => existsSync(join(dir, file))).length;
 
   const root = folder.uri.fsPath;
   let baseDir = root;
@@ -31,21 +34,32 @@ export async function findBaseDir(
     }
     dir = dirname(dir);
   }
-  if (mostFound) return baseDir;
-  return (await searchBaseDir(folder, report, files)) ?? baseDir;
+  if (mostFound * 2 >= sample.length) return baseDir;
+
+  // Don't search again on every reload if the last result still has all of the files
+  const lastFound = foundDirs.get(report);
+  if (lastFound && countFiles(lastFound) === sample.length) return lastFound;
+
+  const found = await searchBaseDir(folder, report, files);
+  if (found) foundDirs.set(report, found);
+  return found ?? baseDir;
 }
 
 /**
- * Searches the workspace folder for the directory that has the most of the files. A tie goes to
- * the one named like the report's directory, e.g. apps/web for coverage/apps/web/lcov.info.
+ * Searches the workspace folder for the directory that has the most of the files, and at least
+ * half of them. A tie goes to the one named like the report's directory, e.g. apps/web for
+ * coverage/apps/web/lcov.info.
  */
 async function searchBaseDir(
   folder: WorkspaceFolder,
   report: string,
   files: string[],
 ): Promise<string | undefined> {
-  // Leave out the names that would mean something else in a glob pattern
-  const names = files.filter((file) => !/^\.\.|[[\]{},*?]/.test(file));
+  // Leave out the names that would mean something else in a glob pattern, and don't use too
+  // many: VS Code finds nothing at all if the pattern is longer than about 5000 characters
+  const names = files
+    .filter((file) => !/^\.\.|[[\]{},*?]/.test(file))
+    .slice(0, 20);
   if (!names.length) return undefined;
 
   const pattern = names.map((file) => file.split(sep).join("/")).join(",");
@@ -66,7 +80,9 @@ async function searchBaseDir(
     dir,
     found,
     sameNames: countSameNames(dir, dirname(report)),
-  })).sort((a, b) => b.found - a.found || b.sameNames - a.sameNames);
+  }))
+    .filter(({ found }) => found * 2 >= names.length)
+    .sort((a, b) => b.found - a.found || b.sameNames - a.sameNames);
 
   // The results of another package would be misleading, so don't guess
   const isTie =
