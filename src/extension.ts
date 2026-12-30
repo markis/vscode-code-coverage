@@ -1,39 +1,29 @@
-import { isAbsolute, join } from "path";
+import { join, sep } from "path";
 import {
   commands,
   Diagnostic,
   DiagnosticSeverity,
+  Disposable,
   ExtensionContext,
   languages,
-  Position,
   Range,
   RelativePattern,
   StatusBarItem,
+  TextDocumentChangeEvent,
   Uri,
   window,
   workspace,
-  WorkspaceFolder,
 } from "vscode";
-import {
-  Coverage,
-  CoverageCollection,
-  LineCoverageInfo,
-} from "./coverage-info";
+import { Coverage, getUncoveredRanges } from "./coverage-info";
 import {
   CONFIG_OPTION_SEARCH_CRITERIA,
   CONFIG_SECTION_NAME,
   ExtensionConfiguration,
 } from "./extension-configuration";
-import { parse as parseLcov } from "./parse-lcov";
 import { CoverageDecorations } from "./coverage-decorations";
 import { FileCoverageInfoProvider } from "./file-coverage-info-provider";
+import { loadCoverage } from "./load-coverage";
 import { debounce } from "./utils";
-
-export let onCommand: (cmd: string) => Promise<void> = noop;
-
-export async function deactivate() {
-  onCommand = noop;
-}
 
 export interface ExtensionExports {
   coverageByFile: Map<string, Coverage>;
@@ -49,105 +39,129 @@ export async function activate(
 ): Promise<ExtensionExports> {
   const packageInfo = require(join(context.extensionPath, "package.json"));
   const diagnostics = languages.createDiagnosticCollection("coverage");
+  const output = window.createOutputChannel(packageInfo.displayName);
   const statusBar = window.createStatusBarItem();
-  const hideCommand = commands.registerCommand(
-    `${packageInfo.name}.hide`,
-    onHideCoverage,
-  );
-  const showCommand = commands.registerCommand(
-    `${packageInfo.name}.show`,
-    onShowCoverage,
-  );
-  const coverageByFile = new Map<string, Coverage>();
-
   const extensionConfiguration = new ExtensionConfiguration(
     workspace.getConfiguration(CONFIG_SECTION_NAME),
   );
-  const workspaceFolders = workspace.workspaceFolders;
+
+  const coverageByFile = new Map<string, Coverage>();
+  // Files that have changed since the reports were loaded, so the line numbers may be off
+  const editedFiles = new Set<string>();
+  let reports: string[] = [];
+  let watchers: Disposable[] = [];
+  let lastRefresh = Promise.resolve();
+
   const coverageDecorations = new CoverageDecorations(
     extensionConfiguration,
     coverageByFile,
+    editedFiles,
   );
-
-  // Register watchers and listen if the coverage file directory has changed
-  registerWatchers();
-  extensionConfiguration.onConfigOptionUpdated((e) => {
-    if (e && e === CONFIG_OPTION_SEARCH_CRITERIA) {
-      registerWatchers();
-    }
-  });
-
-  // Create and Register the file decoration provider
   const fileCoverageInfoProvider = new FileCoverageInfoProvider(
     extensionConfiguration,
     coverageByFile,
   );
-  const fileCoverageInfoProviderRegistration =
-    window.registerFileDecorationProvider(fileCoverageInfoProvider);
 
-  // Debounce the showStatusAndDecorations function to prevent it from running too often
-  const [showStatusAndDecorations, showStatusAndDecorationsTeardown] = debounce(
-    _showStatusAndDecorations,
-    10,
+  // A test run can write several reports, or one report in several steps
+  const [refreshSoon, refreshSoonTeardown] = debounce(refresh, 200);
+  // There is no active editor for a moment when switching tabs, which would make this flicker
+  const [updateStatusBarSoon, updateStatusBarSoonTeardown] = debounce(
+    updateStatusBar,
+    50,
   );
 
   context.subscriptions.push(
-    extensionConfiguration,
     diagnostics,
-    coverageDecorations,
+    output,
     statusBar,
-    showCommand,
-    hideCommand,
-    fileCoverageInfoProviderRegistration,
+    extensionConfiguration,
+    coverageDecorations,
     fileCoverageInfoProvider,
-    showStatusAndDecorationsTeardown,
-  );
-
-  // Update status bar on changes to any open file
-  workspace.onDidChangeTextDocument((e) => {
-    if (e) {
-      diagnostics.delete(e.document.uri);
-      coverageDecorations.removeDecorationsForFile(e.document.uri);
-      showStatusAndDecorations();
-    }
-  });
-  workspace.onDidOpenTextDocument(() => {
-    showStatusAndDecorations();
-  });
-  workspace.onDidCloseTextDocument(() => {
-    showStatusAndDecorations();
-  });
-  workspace.onDidChangeConfiguration((e) => {
-    if (e) {
+    refreshSoonTeardown,
+    updateStatusBarSoonTeardown,
+    { dispose: disposeWatchers },
+    window.registerFileDecorationProvider(fileCoverageInfoProvider),
+    commands.registerCommand(`${packageInfo.name}.hide`, onHideCoverage),
+    commands.registerCommand(`${packageInfo.name}.show`, onShowCoverage),
+    extensionConfiguration.onConfigOptionUpdated((option) => {
+      if (option === CONFIG_OPTION_SEARCH_CRITERIA) {
+        searchReports();
+      } else {
+        render();
+      }
+    }),
+    workspace.onDidChangeConfiguration((e) => {
       extensionConfiguration.dispatchConfigUpdate(
         e,
         workspace.getConfiguration(CONFIG_SECTION_NAME),
       );
-    }
-  });
-  window.onDidChangeActiveTextEditor(() => {
-    coverageDecorations.onFileChange();
-    showStatusAndDecorations();
-  });
+    }),
+    workspace.onDidChangeWorkspaceFolders(searchReports),
+    workspace.onDidChangeTextDocument(onEdit),
+    window.onDidChangeVisibleTextEditors(() => coverageDecorations.update()),
+    window.onDidChangeActiveTextEditor(() => updateStatusBarSoon()),
+  );
 
   // Run the main routine at activation time as well
-  await findDiagnosticsInWorkspace();
-  fileCoverageInfoProvider.updateFileDecorations();
+  await searchReports();
 
-  // Register watchers for file changes on coverage files to re-run the coverage parser
-  function registerWatchers() {
-    if (workspaceFolders) {
-      for (const folder of workspaceFolders) {
-        const pattern = new RelativePattern(
-          folder.uri.fsPath,
-          extensionConfiguration.searchCriteria,
-        );
-        const watcher = workspace.createFileSystemWatcher(pattern);
-        watcher.onDidChange(() => findDiagnostics(folder));
-        watcher.onDidCreate(() => findDiagnostics(folder));
-        watcher.onDidDelete(() => findDiagnostics(folder));
-      }
+  // Load the reports that match the search pattern, and watch for changes to them
+  function searchReports() {
+    disposeWatchers();
+    for (const folder of workspace.workspaceFolders ?? []) {
+      const reportWatcher = workspace.createFileSystemWatcher(
+        new RelativePattern(folder, extensionConfiguration.searchCriteria),
+      );
+      reportWatcher.onDidCreate(refreshSoon);
+      reportWatcher.onDidChange(refreshSoon);
+
+      // When a folder is deleted there are no events for the files in it
+      const deleteWatcher = workspace.createFileSystemWatcher(
+        new RelativePattern(folder, "**"),
+        true,
+        true,
+      );
+      deleteWatcher.onDidDelete(({ fsPath }) => {
+        const isDeleted = (report: string) =>
+          report === fsPath || report.startsWith(fsPath + sep);
+        if (reports.some(isDeleted)) refreshSoon();
+      });
+
+      watchers.push(reportWatcher, deleteWatcher);
     }
+    return refresh();
+  }
+
+  function disposeWatchers() {
+    for (const watcher of watchers) watcher.dispose();
+    watchers = [];
+  }
+
+  // Load the reports again. This waits for the previous refresh, which could otherwise
+  // finish last and bring back old results.
+  function refresh(): Promise<void> {
+    lastRefresh = lastRefresh
+      .then(async () => {
+        const loaded = await loadCoverage(
+          extensionConfiguration.searchCriteria,
+          (message) => output.appendLine(message),
+        );
+        reports = loaded.reports;
+        coverageByFile.clear();
+        loaded.coverageByFile.forEach((coverage, file) =>
+          coverageByFile.set(file, coverage),
+        );
+        // The tests that wrote the reports can't have run with changes that aren't saved
+        editedFiles.clear();
+        for (const { isDirty, uri } of workspace.textDocuments) {
+          if (isDirty && uri.scheme === "file") editedFiles.add(uri.fsPath);
+        }
+        render();
+      })
+      .catch((error) => {
+        output.appendLine(`Couldn't load the coverage reports: ${error}`);
+      });
+    return lastRefresh;
   }
 
   async function onCommand(cmd: string) {
@@ -161,129 +175,72 @@ export async function activate(
 
   async function onHideCoverage() {
     extensionConfiguration.showCoverage = false;
-    fileCoverageInfoProvider.hideCoverage();
-    diagnostics.clear();
-    coverageDecorations.clearAllDecorations();
+    render();
   }
 
   async function onShowCoverage() {
     extensionConfiguration.showCoverage = true;
-    fileCoverageInfoProvider.showCoverage();
-    await findDiagnosticsInWorkspace();
-    coverageDecorations.displayCoverageDecorations();
+    await refresh();
   }
 
-  async function findDiagnosticsInWorkspace() {
-    if (workspaceFolders) {
-      await Promise.all(workspaceFolders.map(findDiagnostics));
+  function onEdit({ document, contentChanges }: TextDocumentChangeEvent) {
+    const { scheme, fsPath } = document.uri;
+    if (
+      scheme !== "file" ||
+      !contentChanges.length ||
+      !coverageByFile.has(fsPath) ||
+      editedFiles.has(fsPath)
+    ) {
+      return;
     }
+    editedFiles.add(fsPath);
+    diagnostics.delete(document.uri);
+    coverageDecorations.update();
   }
 
-  // Finds VSCode diagnostics to display based on a coverage file specified by the search pattern in each workspace folder
-  async function findDiagnostics(workspaceFolder: WorkspaceFolder) {
-    const searchPattern = new RelativePattern(
-      workspaceFolder,
-      extensionConfiguration.searchCriteria,
+  function render() {
+    updateDiagnostics();
+    updateStatusBar();
+    coverageDecorations.update();
+    fileCoverageInfoProvider.updateFileDecorations();
+  }
+
+  // Report the uncovered lines in the Problems panel
+  function updateDiagnostics() {
+    const outdated = new Set<string>();
+    diagnostics.forEach((uri) => outdated.add(uri.fsPath));
+
+    if (extensionConfiguration.showCoverage) {
+      coverageByFile.forEach((coverage, file) => {
+        const uncovered = getUncoveredRanges(coverage);
+        if (!uncovered.length || editedFiles.has(file)) return;
+        diagnostics.set(Uri.file(file), uncovered.map(toDiagnostic));
+        outdated.delete(file);
+      });
+    }
+
+    outdated.forEach((file) => diagnostics.delete(Uri.file(file)));
+  }
+
+  function toDiagnostic([first, last]: [number, number]) {
+    return new Diagnostic(
+      new Range(first - 1, 0, last - 1, 1000),
+      `[${packageInfo.name}] ${first === last ? "line" : "lines"} not covered`,
+      DiagnosticSeverity.Information,
     );
-    const files = await workspace.findFiles(searchPattern);
-    for (const file of files) {
-      const coverages = await parseLcov(file.fsPath);
-      recordFileCoverage(coverages, workspaceFolder.uri.fsPath);
-      convertDiagnostics(coverages, workspaceFolder.uri.fsPath);
-    }
-    showStatusAndDecorations();
   }
 
   // Show the coverage in the VSCode status bar at the bottom
-  function _showStatusAndDecorations() {
-    const activeTextEditor = window.activeTextEditor;
-    if (!activeTextEditor) {
-      statusBar.hide();
-      return;
-    }
-    const file: string = activeTextEditor.document.uri.fsPath;
-    const coverage = coverageByFile.get(file);
-    if (coverage) {
-      const { lines } = coverage;
-      statusBar.text = `Coverage: ${lines.hit}/${lines.found} lines`;
+  function updateStatusBar() {
+    const file = window.activeTextEditor?.document.uri.fsPath;
+    const coverage = file && coverageByFile.get(file);
+    if (coverage && extensionConfiguration.showCoverage) {
+      const { hit, found } = coverage.lines;
+      statusBar.text = `Coverage: ${hit}/${found} lines`;
       statusBar.show();
-      coverageDecorations.displayCoverageDecorations(coverage);
     } else {
       statusBar.hide();
     }
-  }
-
-  // Record the coverage information for each file
-  function recordFileCoverage(
-    coverages: CoverageCollection,
-    workspaceFolder: string,
-  ) {
-    for (const coverage of coverages) {
-      const fileName = !isAbsolute(coverage.file)
-        ? join(workspaceFolder, coverage.file)
-        : coverage.file;
-
-      coverageByFile.set(fileName, coverage);
-    }
-  }
-
-  // Takes parsed coverage information and turns it into diagnostics
-  function convertDiagnostics(
-    coverages: CoverageCollection,
-    workspaceFolder: string,
-  ) {
-    if (!extensionConfiguration.showCoverage) return; // do nothing
-
-    for (const coverage of coverages) {
-      if (coverage && coverage.lines && coverage.lines.details) {
-        const fileName = !isAbsolute(coverage.file)
-          ? join(workspaceFolder, coverage.file)
-          : coverage.file;
-
-        const diagnosticsForFiles: Diagnostic[] = convertLinesToDiagnostics(
-          coverage.lines.details,
-          fileName,
-        );
-
-        if (diagnosticsForFiles.length > 0) {
-          const file = Uri.file(fileName);
-          diagnostics.set(file, diagnosticsForFiles);
-          const coverage = coverageByFile.get(fileName);
-          if (coverage) {
-            coverageDecorations.addDecorationsForFile(fileName, coverage);
-          }
-        } else {
-          const file = Uri.file(fileName);
-          diagnostics.delete(file);
-          coverageDecorations.removeDecorationsForFile(file);
-        }
-      }
-    }
-  }
-
-  function convertLinesToDiagnostics(
-    details: LineCoverageInfo[],
-    fileName: string,
-  ) {
-    const doc = window.activeTextEditor?.document;
-    const currentFile = doc?.uri.fsPath;
-    const diagnosticsForFiles: Diagnostic[] = [];
-    for (const detail of details) {
-      const line = detail.line - 1;
-      if (detail.hit === 0) {
-        const range =
-          (currentFile === fileName && doc?.lineAt(line).range) ||
-          new Range(new Position(line, 0), new Position(line, 1000));
-        diagnosticsForFiles.push(
-          new Diagnostic(
-            range,
-            `[${packageInfo.name}] line not covered`,
-            DiagnosticSeverity.Information,
-          ),
-        );
-      }
-    }
-    return diagnosticsForFiles;
   }
 
   // exports - accessible to tests
@@ -296,5 +253,3 @@ export async function activate(
     extensionConfiguration,
   };
 }
-
-async function noop() {}

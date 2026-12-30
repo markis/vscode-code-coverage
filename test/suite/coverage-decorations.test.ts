@@ -21,13 +21,7 @@ suite("mapDecorationOptions", () => {
     hit: number,
     details: Array<{ hit: number; line: number }>,
   ): Coverage {
-    return {
-      lines: { found, hit, details },
-      branches: { found: 0, hit: 0, details: [] },
-      functions: { found: 0, hit: 0, details: [] },
-      title: "Test Coverage",
-      file: "testFile.ts",
-    };
+    return { lines: { found, hit, details } };
   }
   function generateDecorationOptions(
     ranges: Array<[number, number, number, number]>,

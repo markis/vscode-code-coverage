@@ -51,7 +51,9 @@
     "onLanguage:typescript",
     "onLanguage:typescriptreact",
     "onLanguage:shellscript",
-    "onLanguage:vb"
+    "onLanguage:vb",
+    "onCommand:code-coverage.hide",
+    "onCommand:code-coverage.show"
   ],
   "main": "./out/src/extension.js",
   "contributes": {
@@ -61,14 +63,14 @@
         "markiscodecoverage.searchCriteria": {
           "type": "string",
           "default": "coverage/lcov*.info",
-          "description": "Search location for lcov files"
+          "description": "Glob pattern for the lcov reports, relative to each workspace folder"
         },
         "markiscodecoverage.coverageThreshold": {
           "type": "number",
           "default": 80,
           "minimum": 0,
           "maximum": 100,
-          "description": "The desired code coverage percentage ratio per-file"
+          "description": "Files with a lower percentage of covered lines get a badge in the Explorer. Set this to 0 to turn the badges off."
         },
         "markiscodecoverage.enableOnStartup": {
           "type": "boolean",
@@ -82,10 +84,6 @@
         }
       }
     },
-    "activationEvents": [
-      "onCommand:code-coverage.hide",
-      "onCommand:code-coverage.show"
-    ],
     "commands": [
       {
         "command": "code-coverage.hide",
@@ -99,20 +97,20 @@
     "colors": [
       {
         "id": "markiscodecoverage.colorUncoveredLineRuler",
-        "description": "Decoration color for uncovered lines",
+        "description": "Color of uncovered lines in the scroll bar",
         "defaults": {
-          "dark": "editorInfo.background",
-          "light": "editorInfo.background",
-          "highContrast": "editorInfo.background"
+          "dark": "#FF7F27BF",
+          "light": "#FF7F27FF",
+          "highContrast": "#FF7F27FF"
         }
       },
       {
         "id": "markiscodecoverage.colorUncoveredLineText",
-        "description": "Decoration color for uncovered lines",
+        "description": "Background color of uncovered lines",
         "defaults": {
-          "dark": "editorInfo.foreground",
-          "light": "editorInfo.foreground",
-          "highContrast": "editorInfo.foreground"
+          "dark": "#FF7F2750",
+          "light": "#FF7F2750",
+          "highContrast": "#FF7F2750"
         }
       },
       {

@@ -16,15 +16,50 @@ Code Coverage is a powerful Visual Studio Code extension that helps you analyze 
 
 To start using Code Coverage, follow these simple steps:
 
-1. Generate `.lcov` coverage files using your preferred code coverage tools for your programming language.
+1. Generate lcov reports (`.info` files) using your preferred code coverage tools for your programming language.
 
 2. In Visual Studio Code, navigate to the extension settings by clicking on the gear icon in the sidebar and selecting "Settings" (or by using the shortcut `Ctrl+,` on Windows or `Cmd+,` on Mac).
 
-3. Locate the "Coverage Location" setting (`markiscodecoverage.searchCriteria`) and set it to the path where your coverage files are located. The default value is `coverage/lcov*.info`, but you can customize it to match your project's setup.
+3. Locate the "Search Criteria" setting (`markiscodecoverage.searchCriteria`) and set it to the path where your coverage files are located. The default value is `coverage/lcov*.info`, but you can customize it to match your project's setup.
 
 4. Optionally, you can modify the default behavior of Code Coverage by changing the "Enable on Startup" setting (`markiscodecoverage.enableOnStartup`). By default, Code Coverage is enabled when Visual Studio Code starts, but you can disable this behavior if desired.
 
 5. Open your project in Visual Studio Code and navigate to the file you want to analyze. Code Coverage will automatically highlight the uncovered lines under the Problems window, providing you with a clear overview of your project's coverage status.
+
+## Settings
+
+| Setting | Default | Description |
+| --- | --- | --- |
+| `markiscodecoverage.searchCriteria` | `coverage/lcov*.info` | Glob pattern for the lcov reports, relative to each workspace folder. |
+| `markiscodecoverage.coverageThreshold` | `80` | Files with a lower percentage of covered lines get a badge in the Explorer. Set this to `0` to turn the badges off. |
+| `markiscodecoverage.enableOnStartup` | `true` | Show the coverage when Visual Studio Code starts. When this is off, use the `code-coverage.show` command to see it. |
+| `markiscodecoverage.enableDecorations` | `false` | Also highlight the uncovered lines in the editor. |
+
+### Multiple Reports and Monorepos
+
+When several reports match, Code Coverage combines them: a line is covered if any of the reports covers it.
+
+For a monorepo with a report in each package, use a pattern like `packages/*/coverage/lcov.info`. The paths in a report can be relative to the package or to the workspace folder. Reports inside `node_modules` are only used if the pattern contains `node_modules`.
+
+### Colors
+
+You can change the colors in your `settings.json`:
+
+```json
+"workbench.colorCustomizations": {
+  "markiscodecoverage.colorUncoveredLineText": "#FF7F2750",
+  "markiscodecoverage.colorUncoveredLineRuler": "#FF7F27BF",
+  "markiscodecoverage.insufficientCoverageForeground": "#C74E39"
+}
+```
+
+These are the background of uncovered lines, their marks in the scroll bar, and the badges in the Explorer.
+
+## Troubleshooting
+
+* **The results of a file disappear when you edit it.** The line numbers in the report no longer match the file. The results come back when you save the file and run your tests again.
+
+* **A report is missing.** Select "Code Coverage" in the Output panel to see which reports could not be used.
 
 ## Commands
 
