@@ -21,7 +21,7 @@ suite("mapDecorationOptions", () => {
     hit: number,
     details: Array<{ hit: number; line: number }>,
   ): Coverage {
-    return { lines: { found, hit, details }, reportedAt: 0 };
+    return { lines: { found, hit, details }, branches: [], reportedAt: 0 };
   }
   function generateDecorationOptions(
     ranges: Array<[number, number, number, number]>,

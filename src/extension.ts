@@ -15,7 +15,11 @@ import {
   window,
   workspace,
 } from "vscode";
-import { Coverage, getUncoveredRanges } from "./coverage-info";
+import {
+  countUncoveredBranches,
+  Coverage,
+  getUncoveredRanges,
+} from "./coverage-info";
 import {
   CONFIG_OPTION_SEARCH_CRITERIA,
   CONFIG_SECTION_NAME,
@@ -235,16 +239,16 @@ export async function activate(
     fileCoverageInfoProvider.updateFileDecorations();
   }
 
-  // Report the uncovered lines in the Problems panel
+  // Report the uncovered lines and branches in the Problems panel
   function updateDiagnostics() {
     const outdated = new Set<string>();
     diagnostics.forEach((uri) => outdated.add(uri.fsPath));
 
     if (extensionConfiguration.showCoverage) {
       coverageByFile.forEach((coverage, file) => {
-        const uncovered = getUncoveredRanges(coverage);
-        if (!uncovered.length || editedFiles.has(file)) return;
-        diagnostics.set(Uri.file(file), uncovered.map(toDiagnostic));
+        const problems = findProblems(coverage);
+        if (!problems.length || editedFiles.has(file)) return;
+        diagnostics.set(Uri.file(file), problems);
         outdated.delete(file);
       });
     }
@@ -252,10 +256,24 @@ export async function activate(
     outdated.forEach((file) => diagnostics.delete(Uri.file(file)));
   }
 
-  function toDiagnostic([first, last]: [number, number]) {
+  function findProblems(coverage: Coverage): Diagnostic[] {
+    const problems = getUncoveredRanges(coverage).map(([first, last]) =>
+      createProblem(first, last, first === last ? "line" : "lines"),
+    );
+    if (extensionConfiguration.enableBranchCoverage) {
+      countUncoveredBranches(coverage).forEach((count, line) =>
+        problems.push(
+          createProblem(line, line, count > 1 ? `${count} branches` : "branch"),
+        ),
+      );
+    }
+    return problems;
+  }
+
+  function createProblem(first: number, last: number, what: string) {
     return new Diagnostic(
       new Range(first - 1, 0, last - 1, 1000),
-      `[${packageInfo.name}] ${first === last ? "line" : "lines"} not covered`,
+      `[${packageInfo.name}] ${what} not covered`,
       DiagnosticSeverity.Information,
     );
   }

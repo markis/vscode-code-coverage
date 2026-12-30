@@ -3,12 +3,21 @@ export interface LineCoverageInfo {
   line: number;
 }
 
+export interface BranchCoverageInfo {
+  hit: number;
+  /** The same for this branch in every report */
+  id: string;
+  line: number;
+}
+
 export interface Coverage {
   lines: {
     found: number;
     hit: number;
     details: LineCoverageInfo[];
   };
+  /** The branches of the lines that ran */
+  branches: BranchCoverageInfo[];
   /** When the newest report that covers the file was written, in milliseconds since 1970 */
   reportedAt: number;
 }
@@ -35,4 +44,17 @@ export function getUncoveredRanges(
     }
   }
   return ranges;
+}
+
+/**
+ * @returns The number of branches that weren't taken, by line number
+ */
+export function countUncoveredBranches(
+  coverage: Coverage,
+): Map<number, number> {
+  const counts = new Map<number, number>();
+  for (const { line, hit } of coverage.branches) {
+    if (hit === 0) counts.set(line, (counts.get(line) ?? 0) + 1);
+  }
+  return counts;
 }

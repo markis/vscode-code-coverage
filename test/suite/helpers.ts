@@ -120,13 +120,21 @@ export function recordSearches(): string[] {
   return patterns;
 }
 
-/** Builds an lcov record from line numbers mapped to hit counts. */
-export function record(file: string, hits: Record<number, number>): string {
+/**
+ * Builds an lcov record from line numbers mapped to hit counts, and branch entries like
+ * "2,0,1,0": line 2, block 0, branch 1, taken 0 times.
+ */
+export function record(
+  file: string,
+  hits: Record<number, number>,
+  branches: string[] = [],
+): string {
   const lines = Object.entries(hits);
   return [
     "TN:",
     `SF:${file}`,
     ...lines.map(([line, hit]) => `DA:${line},${hit}`),
+    ...branches.map((branch) => `BRDA:${branch}`),
     `LF:${lines.length}`,
     `LH:${lines.filter(([, hit]) => hit > 0).length}`,
     "end_of_record",
@@ -138,8 +146,17 @@ export function record(file: string, hits: Record<number, number>): string {
 export function uncoveredBlocks(file: string): Array<[number, number]> {
   return languages
     .getDiagnostics(uri(file))
-    .filter(({ message }) => message.startsWith("[code-coverage]"))
+    .filter(({ message }) => /^\[code-coverage\] lines? not/.test(message))
     .map(({ range }) => [range.start.line + 1, range.end.line + 1]);
+}
+
+/** The lines with branches reported as uncovered in the Problems panel. */
+export function uncoveredBranches(file: string): Record<number, string> {
+  const problems = languages
+    .getDiagnostics(uri(file))
+    .filter(({ message }) => /^\[code-coverage\].* branch/.test(message))
+    .map(({ range, message }) => [range.start.line + 1, message.slice(16)]);
+  return Object.fromEntries(problems);
 }
 
 /**

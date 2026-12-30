@@ -34,10 +34,11 @@ To start using Code Coverage, follow these simple steps:
 | `markiscodecoverage.coverageThreshold` | `80` | Files with a lower percentage of covered lines get a badge in the Explorer. Set this to `0` to turn the badges off. |
 | `markiscodecoverage.enableOnStartup` | `true` | Show the coverage when Visual Studio Code starts. When this is off, use the `code-coverage.show` command to see it. |
 | `markiscodecoverage.enableDecorations` | `false` | Also highlight the uncovered lines in the editor. |
+| `markiscodecoverage.enableBranchCoverage` | `true` | Also report the branches that no test takes, such as the missing `else` of an `if`. This needs a report with branch coverage. |
 
 ### Multiple Reports and Monorepos
 
-When several reports match, Code Coverage combines them: a line is covered if any of the reports covers it.
+When several reports match, Code Coverage combines them: a line or branch is covered if any of the reports covers it.
 
 For a monorepo with a report in each package, use a pattern like `packages/*/coverage/lcov.info`. The paths in a report can be relative to the workspace folder or to the package. Reports can also be stored outside of the packages, like `coverage/apps/web/lcov.info` for `apps/web`. Reports inside `node_modules` are only used if the pattern contains `node_modules`.
 

@@ -10,6 +10,7 @@ export const CONFIG_OPTION_ENABLE_ON_STARTUP = "enableOnStartup";
 export const CONFIG_OPTION_SEARCH_CRITERIA = "searchCriteria";
 export const CONFIG_OPTION_COVERAGE_THRESHOLD = "coverageThreshold";
 export const CONFIG_OPTION_SHOW_DECORATIONS = "enableDecorations";
+export const CONFIG_OPTION_BRANCH_COVERAGE = "enableBranchCoverage";
 
 export const DEFAULT_SEARCH_CRITERIA = "coverage/lcov*.info";
 export const DEFAULT_CODE_COVERAGE_THRESHOLD = 80;
@@ -21,6 +22,7 @@ export class ExtensionConfiguration extends Disposable {
   private _searchCriteria = "";
   private _coverageThreshold = 0;
   private _showDecorations = false;
+  private _enableBranchCoverage = true;
 
   constructor(config: WorkspaceConfiguration) {
     // use dummy function for callOnDispose since dispose() will be overrided
@@ -43,6 +45,7 @@ export class ExtensionConfiguration extends Disposable {
       DEFAULT_CODE_COVERAGE_THRESHOLD;
 
     this.showDecorations = config.get(CONFIG_OPTION_SHOW_DECORATIONS, false);
+    this.enableBranchCoverage = config.get(CONFIG_OPTION_BRANCH_COVERAGE, true);
   }
 
   public override dispose(): void {
@@ -74,6 +77,15 @@ export class ExtensionConfiguration extends Disposable {
   set showDecorations(value: boolean) {
     this._checkDisposed();
     this._showDecorations = value;
+  }
+
+  get enableBranchCoverage() {
+    this._checkDisposed();
+    return this._enableBranchCoverage;
+  }
+  set enableBranchCoverage(value: boolean) {
+    this._checkDisposed();
+    this._enableBranchCoverage = value;
   }
 
   get searchCriteria() {
@@ -125,6 +137,14 @@ export class ExtensionConfiguration extends Disposable {
       );
 
       this._onConfigOptionUpdated.fire(CONFIG_OPTION_SHOW_DECORATIONS);
+    }
+    if (this._hasBeenUpdated(evtSrc, CONFIG_OPTION_BRANCH_COVERAGE)) {
+      this.enableBranchCoverage = latestSnapshot.get(
+        CONFIG_OPTION_BRANCH_COVERAGE,
+        this.enableBranchCoverage,
+      );
+
+      this._onConfigOptionUpdated.fire(CONFIG_OPTION_BRANCH_COVERAGE);
     }
   }
 

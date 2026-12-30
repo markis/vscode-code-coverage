@@ -18,7 +18,10 @@ suite("FileCoverageInfoProvider", () => {
     const provider = new FileCoverageInfoProvider(
       configuration,
       new Map([
-        [file.fsPath, { lines: { found, hit, details: [] }, reportedAt: 0 }],
+        [
+          file.fsPath,
+          { lines: { found, hit, details: [] }, branches: [], reportedAt: 0 },
+        ],
       ]),
     );
     const decoration = provider.provideFileDecoration(

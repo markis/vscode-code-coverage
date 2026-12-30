@@ -17,6 +17,7 @@ suite("ExtensionConfiguration", () => {
       searchCriteria: "other/lcov.info",
       coverageThreshold: 30,
       enableDecorations: true,
+      enableBranchCoverage: false,
     };
     configuration.dispatchConfigUpdate({ affectsConfiguration: () => true }, {
       has: (option: string) => option in saved,
