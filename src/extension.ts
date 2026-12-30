@@ -260,7 +260,7 @@ export async function activate(
     log(`${fsPath} was edited, so its results are hidden`);
     diagnostics.delete(document.uri);
     coverageDecorations.update();
-    testCoverage.update();
+    testCoverage.updateSoon();
   }
 
   function render() {

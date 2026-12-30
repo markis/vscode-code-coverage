@@ -44,15 +44,15 @@ Visual Studio Code has its own way to show the coverage of a test run. Set `mark
 
 ![Percentages in the Explorer, and marks next to the line numbers](images/test-coverage.png)
 
-The Explorer shows the percentage of covered lines for each file and folder. In the editor, covered lines are green and uncovered ones are red. The striped ones have branches that no test takes. The coverage button at the top right shows how often each line ran.
+The Explorer shows the percentage of covered lines for each file and folder. In the editor, covered lines are green and uncovered ones are red. The striped ones have branches that no test takes. The coverage button at the top right shows how often each line ran. When Visual Studio Code starts, it takes about 10 seconds until the coverage appears.
 
-Some things to know:
+This works best if you run your tests in a terminal, because Visual Studio Code treats every report as a test run and mostly shows the last one:
 
-* To Visual Studio Code, your reports are a test run, and it only shows the coverage of the last one. If you run tests in the Testing view, use the `code-coverage.show` command to see your reports again.
+* If you run tests in the Testing view, their results replace your reports. Use the `code-coverage.show` command to see the reports again.
 
-* "Rerun Last Run" doesn't run your tests again once a report was loaded after them.
+* If a report is loaded after that, the failure messages of your tests disappear from the editor, and the Testing view shows the summary of the report, which has no tests. "Rerun Last Run" doesn't run your tests again either.
 
-* It takes about 10 seconds after Visual Studio Code starts until the coverage appears.
+* Visual Studio Code keeps the coverage of old runs in memory. This can matter for big projects: with 3,000 files, each new report takes about 2.5 MB. "Test: Clear All Results" frees it.
 
 ### Multiple Reports and Monorepos
 

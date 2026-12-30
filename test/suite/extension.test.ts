@@ -19,6 +19,7 @@ import {
   addWorkspaceFolder,
   changeFiles,
   changeFilesAndWait,
+  editFiles,
   eventually,
   holdNextSearch,
   move,
@@ -1020,6 +1021,7 @@ suite("code-coverage", function () {
 
     test("waits until VS Code has fully started", async () => {
       // It would ignore the results, or show them without the percentages in the Explorer
+      await settle();
       pretendUptime(9.7);
       const runs = recordTestRuns();
       await updateSetting("markiscodecoverage.showResultsIn", "testCoverage");
@@ -1063,13 +1065,53 @@ suite("code-coverage", function () {
       const runs = await showResultsIn("testCoverage");
       const { length } = runs.endedRuns;
 
-      const editor = await openFile("index.ts");
-      await editor.edit((edit) => edit.insert(new Position(0, 0), "// new\n"));
+      await editFiles("index.ts");
+      // Without another run, VS Code would keep the old lines
+      await eventually(
+        () => runs.endedRuns.length > length,
+        "another test run",
+      );
 
-      assert.ok(runs.endedRuns.length > length, "VS Code keeps the old lines");
       assert.strictEqual(runs.files()["index.ts"], "3 of 4");
       assert.deepStrictEqual(await runs.lines("index.ts"), {});
       assert.notDeepStrictEqual(await runs.lines("test.ts"), {});
+    });
+
+    test("creates only one test run when many files are edited", async () => {
+      // VS Code keeps the coverage of old runs in memory
+      const files = ["a.ts", "b.ts", "c.ts", "d.ts"];
+      await changeFiles({
+        ...Object.fromEntries(files.map((file) => [file, "export {};\n"])),
+        "coverage/lcov.info": files.map((f) => record(f, { 1: 1 })).join(""),
+      });
+      await settle();
+      const runs = await showResultsIn("testCoverage");
+      const { length } = runs.endedRuns;
+
+      await editFiles("a.ts", "b.ts", "c.ts");
+      await eventually(
+        () => runs.endedRuns.length > length,
+        "another test run",
+      );
+      await sleep(500);
+
+      assert.strictEqual(runs.endedRuns.length, length + 1);
+      assert.deepStrictEqual(await runs.lines("a.ts"), {});
+      assert.deepStrictEqual(await runs.lines("c.ts"), {});
+      assert.deepStrictEqual(await runs.lines("d.ts"), { 1: "1" });
+    });
+
+    test("does not create another test run if a reload has shown an edit", async () => {
+      await settle();
+      const runs = await showResultsIn("testCoverage");
+      const { length } = runs.endedRuns;
+
+      await editFiles("index.ts");
+      await show();
+      await sleep(500);
+
+      assert.strictEqual(runs.endedRuns.length, length + 1);
+      assert.deepStrictEqual(await runs.lines("index.ts"), {});
     });
 
     test("Hide removes the results and Show brings them back", async () => {
@@ -1099,11 +1141,34 @@ suite("code-coverage", function () {
       await changeFiles({ "coverage/lcov.info": null });
       await show();
       assert.deepStrictEqual(runs.files(), {}); // a run without coverage removes the results
-      assert.strictEqual(runs.controllers.size, 0);
 
       const { length } = runs.endedRuns;
       await show();
+      await hide();
       assert.strictEqual(runs.endedRuns.length, length);
+      assert.strictEqual(runs.controllers.size, 0);
+    });
+
+    test("keeps the Testing view open while a tool replaces the reports", async () => {
+      const runs = await showResultsIn("testCoverage");
+
+      await changeFiles({ "coverage/lcov.info": null });
+      await show();
+
+      assert.deepStrictEqual(runs.files(), {});
+      assert.strictEqual(runs.controllers.size, 1);
+    });
+
+    test("doesn't add the Testing view without any reports", async () => {
+      await changeFiles({ "coverage/lcov.info": null });
+      await show();
+      pretendUptime(10);
+      const runs = recordTestRuns();
+
+      await updateSetting("markiscodecoverage.showResultsIn", "testCoverage");
+      await show();
+
+      assert.strictEqual(runs.controllers.size, 0);
     });
 
     test("loads the reports again when the test coverage is run", async () => {
@@ -1119,8 +1184,9 @@ suite("code-coverage", function () {
       const { length } = runs.endedRuns;
       assert.strictEqual(runs.endedRuns[length - 1].request, request);
 
-      await changeFiles({ "coverage/lcov.info": null });
-      await profile.runHandler(request, {} as CancellationToken);
+      const running = profile.runHandler(request, {} as CancellationToken);
+      await hide();
+      await running;
 
       assert.deepStrictEqual(runs.files(), {});
       assert.strictEqual(runs.controllers.size, 0);

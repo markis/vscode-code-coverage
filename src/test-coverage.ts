@@ -28,7 +28,8 @@ const STARTUP_SECONDS = 10;
 export class TestCoverage {
   private _controller?: TestController;
   private _profile?: TestRunProfile;
-  private _startupTimer?: NodeJS.Timeout;
+  private _hasShownCoverage = false;
+  private _timer?: NodeJS.Timeout;
 
   constructor(
     private readonly _configuration: ExtensionConfiguration,
@@ -38,42 +39,70 @@ export class TestCoverage {
   ) {}
 
   public dispose(): void {
-    clearTimeout(this._startupTimer);
+    clearTimeout(this._timer);
     this._removeController();
   }
 
-  /** Call this when the coverage, the edited files or the settings have changed. */
+  /** Call this when a file was edited. A single command can edit many files. */
+  public updateSoon(): void {
+    clearTimeout(this._timer);
+    this._timer = setTimeout(() => this.update(), 200);
+  }
+
+  /**
+   * Call this when the coverage or the settings have changed. Each call creates a test run, and
+   * VS Code keeps the coverage of old runs in memory.
+   */
   public update(): void {
+    clearTimeout(this._timer);
     const { showCoverage, showResultsIn } = this._configuration;
     const isEnabled =
       showCoverage && ["testCoverage", "both"].includes(showResultsIn);
     const coverageByFile = isEnabled ? this._coverageByFile : new Map();
-    if (!coverageByFile.size && !this._controller) return;
+    // A run without coverage also removes the coverage of other extensions
+    if (coverageByFile.size || this._hasShownCoverage) {
+      const remaining = STARTUP_SECONDS - process.uptime();
+      if (remaining > 0) {
+        this._timer = setTimeout(() => this.update(), remaining * 1000);
+        return;
+      }
 
-    clearTimeout(this._startupTimer);
-    const remaining = STARTUP_SECONDS - process.uptime();
-    if (remaining > 0) {
-      this._startupTimer = setTimeout(() => this.update(), remaining * 1000);
-      return;
+      const controller = this._controller ?? this._createController();
+      const preserveFocus = true;
+      const request = new TestRunRequest(
+        undefined,
+        undefined,
+        this._profile,
+        false,
+        preserveFocus,
+      );
+      this._run(controller, request, coverageByFile);
     }
-
-    const controller = this._controller ?? this._createController();
-    const preserveFocus = true;
-    const request = new TestRunRequest(
-      undefined,
-      undefined,
-      this._profile,
-      false,
-      preserveFocus,
-    );
-    run(controller, request, coverageByFile);
-    if (!coverageByFile.size) this._removeController();
+    if (!isEnabled) this._removeController();
   }
 
-  // This adds an icon to the activity bar, so it only exists while it is used
+  /** VS Code shows the coverage of a run when it ends, and removes it if the run has none. */
+  private _run(
+    controller: TestController,
+    request: TestRunRequest,
+    coverageByFile: Map<string, Coverage>,
+  ): void {
+    const persist = false;
+    const testRun = controller.createTestRun(request, undefined, persist);
+    coverageByFile.forEach(({ lines: { hit, found } }, file) =>
+      testRun.addCoverage(
+        new FileCoverage(Uri.file(file), new TestCoverageCount(hit, found)),
+      ),
+    );
+    testRun.end();
+    this._hasShownCoverage = coverageByFile.size > 0;
+  }
+
+  // This adds the Testing view, so it only exists while the setting is used. It stays if the
+  // reports are gone, because some tools delete them before each run.
   private _createController(): TestController {
     const controller = tests.createTestController(
-      "code-coverage",
+      "markis.code-coverage",
       "Code Coverage",
     );
     this._profile = controller.createRunProfile(
@@ -82,7 +111,9 @@ export class TestCoverage {
       async (request) => {
         await this._loadReports();
         // That showed the results already, but VS Code removes them if its own request has none
-        if (this._controller) run(controller, request, this._coverageByFile);
+        if (this._controller === controller) {
+          this._run(controller, request, this._coverageByFile);
+        }
       },
     );
     this._profile.loadDetailedCoverage = async (_run, { uri }) =>
@@ -115,22 +146,6 @@ export class TestCoverage {
     );
     return details;
   }
-}
-
-/** VS Code shows the coverage of a run when it ends, and removes it if the run has none. */
-function run(
-  controller: TestController,
-  request: TestRunRequest,
-  coverageByFile: Map<string, Coverage>,
-): void {
-  const persist = false;
-  const testRun = controller.createTestRun(request, undefined, persist);
-  coverageByFile.forEach(({ lines: { hit, found } }, file) =>
-    testRun.addCoverage(
-      new FileCoverage(Uri.file(file), new TestCoverageCount(hit, found)),
-    ),
-  );
-  testRun.end();
 }
 
 function createDetail(

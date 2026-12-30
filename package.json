@@ -95,7 +95,7 @@
           ],
           "enumDescriptions": [
             "Underline the uncovered lines, and list them in the Problems panel",
-            "Show the percentages in the Explorer, and mark the lines in the margin, like after a test run with coverage",
+            "Show the percentages in the Explorer, and mark the lines in the margin, like after a test run with coverage. This works best if you run your tests in a terminal",
             "Show both"
           ],
           "default": "problems",

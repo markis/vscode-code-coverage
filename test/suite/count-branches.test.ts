@@ -20,13 +20,13 @@ suite("countBranches", () => {
       record("a.ts", hits, ["2,7,0,1"]), // from a tool that lists fewer branches
       record("a.ts", hits, ["9,8,0,1"]), // and from one that lists none on line 2
     ];
-    for (const report of [reports, reports.reverse()]) {
-      assert.deepStrictEqual(countBranches(report.flatMap(parseLcov)).get(2), {
+    for (const order of [reports, [...reports].reverse()]) {
+      assert.deepStrictEqual(countBranches(order.flatMap(parseLcov)).get(2), {
         found: 2,
         hit: 2,
       });
     }
-    assert.deepStrictEqual(Array.from(countBranches(parseLcov(reports[2]))), [
+    assert.deepStrictEqual(Array.from(countBranches(parseLcov(reports[0]))), [
       [1, { found: 2, hit: 1 }],
       [2, { found: 2, hit: 2 }],
     ]);

@@ -3,12 +3,14 @@ import { mkdir, readFile, rename, rm, writeFile } from "fs/promises";
 import { dirname, join, relative, sep } from "path";
 import {
   CancellationToken,
+  commands,
   ConfigurationTarget,
   DecorationOptions,
   Event,
   FileCoverage,
   languages,
   OutputChannel,
+  Position,
   Range,
   RelativePattern,
   StatementCoverage,
@@ -21,6 +23,7 @@ import {
   ViewColumn,
   window,
   workspace,
+  WorkspaceEdit,
 } from "vscode";
 
 /** The example project the tests run in. */
@@ -59,6 +62,22 @@ export async function changeFiles(files: Record<string, string | null>) {
     );
     await (content === null ? rm(path) : writeFile(path, content));
   }
+}
+
+/** Adds a line at the top of files, all in one edit like "Replace All", until restoreFiles() is called. */
+export async function editFiles(...files: string[]) {
+  const edit = new WorkspaceEdit();
+  for (const file of files) {
+    edit.insert(uri(file), new Position(0, 0), "// new\n");
+  }
+  undoChanges.push(async () => {
+    for (const file of files) {
+      await openFile(file);
+      await commands.executeCommand("workbench.action.files.revert");
+    }
+    await commands.executeCommand("workbench.action.closeAllEditors");
+  });
+  await workspace.applyEdit(edit);
 }
 
 /** Moves a file or folder until restoreFiles() is called. */
