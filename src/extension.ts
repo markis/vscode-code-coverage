@@ -121,21 +121,22 @@ export async function activate(
       reportWatcher.onDidCreate(refreshSoon);
       reportWatcher.onDidChange(refreshSoon);
 
-      // When a folder is created or deleted, there may be no events for the files in it
+      // When a folder is created, replaced or deleted, there may be no events for the files
+      // in it
       const folderWatcher = workspace.createFileSystemWatcher(
         new RelativePattern(folder, "**"),
-        false,
-        true,
       );
       folderWatcher.onDidCreate(async ({ fsPath }) => {
         const stats = await fs.stat(fsPath).catch(() => undefined); // it may be gone
         if (stats?.isDirectory()) findNewReportsSoon();
       });
-      folderWatcher.onDidDelete(({ fsPath }) => {
-        const isDeleted = (report: string) =>
+      const refreshIfReportIn = ({ fsPath }: Uri) => {
+        const isInside = (report: string) =>
           report === fsPath || report.startsWith(fsPath + sep);
-        if (reports.some(isDeleted)) refreshSoon();
-      });
+        if (reports.some(isInside)) refreshSoon();
+      };
+      folderWatcher.onDidChange(refreshIfReportIn); // it was replaced
+      folderWatcher.onDidDelete(refreshIfReportIn);
 
       watchers.push(reportWatcher, folderWatcher);
     }
@@ -148,6 +149,8 @@ export async function activate(
   }
 
   async function findNewReports() {
+    // A running refresh may have searched before the new folder was there
+    await lastRefresh;
     const { searchCriteria } = extensionConfiguration;
     for (const folder of workspace.workspaceFolders ?? []) {
       const found = await findReports(folder, searchCriteria);

@@ -60,7 +60,35 @@ export async function move(from: string, to: string) {
 }
 
 export async function restoreFiles() {
-  for (const undo of undoChanges.splice(0).reverse()) await undo();
+  const errors: unknown[] = [];
+  for (const undo of undoChanges.splice(0).reverse()) {
+    await undo().catch((error) => errors.push(error));
+  }
+  assert.deepStrictEqual(errors, []);
+}
+
+/**
+ * Holds back the result of the next search for files, like a search that takes long, until
+ * release() or restoreFiles() is called.
+ */
+export function holdNextSearch() {
+  const original = workspace.findFiles;
+  let release = () => {};
+  const released = new Promise<void>((resolve) => (release = resolve));
+  const finished = new Promise<void>((resolve) => {
+    workspace.findFiles = async (...args) => {
+      workspace.findFiles = original;
+      const files = await original(...args);
+      resolve();
+      await released;
+      return files;
+    };
+  });
+  undoChanges.push(async () => {
+    workspace.findFiles = original;
+    release();
+  });
+  return { finished, release };
 }
 
 const changedSettings = new Set<string>();

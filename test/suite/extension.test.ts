@@ -18,6 +18,7 @@ import {
   changeFiles,
   changeFilesAndWait,
   eventually,
+  holdNextSearch,
   move,
   next,
   openFile,
@@ -261,8 +262,9 @@ suite("code-coverage", function () {
   });
 
   test("loads the other reports when one can't be read", async function () {
-    // Windows has no permission to take away
-    if (process.platform === "win32") return this.skip();
+    // Windows has no permission to take away, and root doesn't need it
+    const isRoot = process.getuid?.() === 0;
+    if (process.platform === "win32" || isRoot) return this.skip();
     await changeFiles({
       "coverage/lcov.info": record("index.ts", { 2: 0 }),
       "coverage/lcov-locked.info": record("test.ts", { 1: 0 }),
@@ -343,6 +345,44 @@ suite("code-coverage", function () {
     await eventually(
       () => uncoveredBlocks("index.ts")[0]?.[0] === 2,
       "report in the new folder",
+    );
+  });
+
+  test("loads the new report when its folder is replaced", async () => {
+    await changeFiles({
+      "coverage/lcov.info": record("index.ts", { 1: 0 }),
+      "other/lcov.info": record("index.ts", { 3: 0 }),
+    });
+    await show();
+    await settle();
+
+    await move("coverage", "old");
+    await move("other", "coverage");
+
+    await eventually(
+      () => uncoveredBlocks("index.ts")[0]?.[0] === 3,
+      "results of the new report",
+    );
+  });
+
+  test("loads a report whose folder returns while a reload is running", async () => {
+    await changeFiles({
+      "coverage/lcov.info": record("index.ts", { 1: 0 }),
+      "other/lcov.info": record("index.ts", { 3: 0 }),
+    });
+    await show();
+    await settle();
+
+    const search = holdNextSearch();
+    await move("coverage", "old");
+    await search.finished; // without a report, because its folder is gone
+    await move("other", "coverage");
+    await sleep(1000); // enough to notice the folder
+    search.release();
+
+    await eventually(
+      () => uncoveredBlocks("index.ts")[0]?.[0] === 3,
+      "results of the report that returned",
     );
   });
 
