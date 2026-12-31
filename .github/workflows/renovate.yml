@@ -1,0 +1,33 @@
+---
+name: "renovate"
+
+# Self-hosted Renovate. RENOVATE_TOKEN is a personal access token, so PRs and
+# merges come from its owner, and merges to main trigger the push workflows
+# (merges made with the workflow GITHUB_TOKEN would not).
+# Rules live in .github/renovate.json5, read from the default branch.
+
+on:
+  schedule:
+    - cron: "0 */6 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}
+  cancel-in-progress: false
+
+jobs:
+  renovate:
+    name: renovate
+    runs-on: ubuntu-latest
+    if: github.repository == 'markis/vscode-code-coverage'
+    steps:
+      - name: Run Renovate
+        # Pinned to a commit SHA because this step receives a personal token.
+        uses: renovatebot/github-action@6207c0d561960041bfbfef7521f6603c895b286a # v48.0.4
+        with:
+          token: ${{ secrets.RENOVATE_TOKEN }}
+        env:
+          RENOVATE_vscode-code-coverageSITORIES: ${{ github.repository }}
