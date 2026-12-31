@@ -11,6 +11,6 @@
   "devDependencies": {
     "@types/node": "12.20.55",
     "nyc": "11.9.0",
-    "typescript": "2.9.2"
+    "typescript": "7.1.2"
   }
 }
