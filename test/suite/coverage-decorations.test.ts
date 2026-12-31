@@ -23,7 +23,7 @@ suite("mapDecorationOptions", () => {
   ): Coverage {
     return {
       lines: { found, hit, details },
-      uncoveredBranches: new Map(),
+      branches: new Map(),
       reportedAt: 0,
     };
   }

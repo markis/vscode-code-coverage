@@ -10,14 +10,19 @@ export interface BranchCoverageInfo {
   line: number;
 }
 
+export interface BranchCounts {
+  found: number;
+  hit: number;
+}
+
 export interface Coverage {
   lines: {
     found: number;
     hit: number;
     details: LineCoverageInfo[];
   };
-  /** The number of branches that weren't taken, by line number. Only for lines that ran. */
-  uncoveredBranches: Map<number, number>;
+  /** The branches of the lines that ran, by line number */
+  branches: Map<number, BranchCounts>;
   /** When the newest report that covers the file was written, in milliseconds since 1970 */
   reportedAt: number;
 }

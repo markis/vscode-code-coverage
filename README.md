@@ -32,10 +32,27 @@ To start using Code Coverage, follow these simple steps:
 | --- | --- | --- |
 | `markiscodecoverage.searchCriteria` | `coverage/lcov*.info` | Glob pattern for the lcov reports, relative to each workspace folder. |
 | `markiscodecoverage.exclude` | `{}` | Files and folders to leave out, as glob patterns relative to each workspace folder, like `{ "legacy": true, "**/*.gen.ts": true }`. |
+| `markiscodecoverage.showResultsIn` | `problems` | Where to show the results: in the Problems panel (`problems`), as [test coverage](#test-coverage) (`testCoverage`), or in `both`. |
 | `markiscodecoverage.coverageThreshold` | `80` | Files with a lower percentage of covered lines get a badge in the Explorer. Set this to `0` to turn the badges off. |
 | `markiscodecoverage.enableOnStartup` | `true` | Show the coverage when Visual Studio Code starts. When this is off, use the `code-coverage.show` command to see it. |
 | `markiscodecoverage.enableDecorations` | `false` | Also highlight the uncovered lines in the editor. |
 | `markiscodecoverage.enableBranchCoverage` | `true` | Also report the branches that no test takes, such as the missing `else` of an `if`. This needs a report with branch coverage. |
+
+### Test Coverage
+
+Visual Studio Code has its own way to show the coverage of a test run. Set `markiscodecoverage.showResultsIn` to `testCoverage` to see your reports like that:
+
+![Percentages in the Explorer, and marks next to the line numbers](images/test-coverage.png)
+
+The Explorer shows the percentage of covered lines for each file and folder. In the editor, covered lines are green and uncovered ones are red. The striped ones have branches that no test takes. The coverage button at the top right shows how often each line ran. When Visual Studio Code starts, it takes about 10 seconds until the coverage appears.
+
+This works best if you run your tests in a terminal, because Visual Studio Code treats every report as a test run and mostly shows the last one:
+
+* If you run tests in the Testing view, their results replace your reports. Use the `code-coverage.show` command to see the reports again.
+
+* If a report is loaded after that, the failure messages of your tests disappear from the editor, and the Testing view shows the summary of the report, which has no tests. "Rerun Last Run" doesn't run your tests again either.
+
+* Visual Studio Code keeps the coverage of old runs in memory. This can matter for big projects: with 3,000 files, each new report takes about 2.5 MB. "Test: Clear All Results" frees it.
 
 ### Multiple Reports and Monorepos
 

@@ -26,6 +26,7 @@ import {
 import { CoverageDecorations } from "./coverage-decorations";
 import { FileCoverageInfoProvider } from "./file-coverage-info-provider";
 import { findReports, loadCoverage } from "./load-coverage";
+import { TestCoverage } from "./test-coverage";
 import { debounce } from "./utils";
 
 export interface ExtensionExports {
@@ -65,6 +66,12 @@ export async function activate(
     extensionConfiguration,
     coverageByFile,
   );
+  const testCoverage = new TestCoverage(
+    extensionConfiguration,
+    coverageByFile,
+    editedFiles,
+    refresh,
+  );
 
   // A test run can write several reports, or one report in several steps
   const [refreshSoon, refreshSoonTeardown] = debounce(refresh, 200);
@@ -84,6 +91,7 @@ export async function activate(
     extensionConfiguration,
     coverageDecorations,
     fileCoverageInfoProvider,
+    testCoverage,
     refreshSoonTeardown,
     findNewReportsSoonTeardown,
     updateStatusBarLaterTeardown,
@@ -252,6 +260,7 @@ export async function activate(
     log(`${fsPath} was edited, so its results are hidden`);
     diagnostics.delete(document.uri);
     coverageDecorations.update();
+    testCoverage.updateSoon();
   }
 
   function render() {
@@ -259,6 +268,7 @@ export async function activate(
     updateStatusBar();
     coverageDecorations.update();
     fileCoverageInfoProvider.updateFileDecorations();
+    testCoverage.update();
   }
 
   // Report the uncovered lines and branches in the Problems panel
@@ -266,7 +276,8 @@ export async function activate(
     const outdated = new Set<string>();
     diagnostics.forEach((uri) => outdated.add(uri.fsPath));
 
-    if (extensionConfiguration.showCoverage) {
+    const { showCoverage, showResultsIn } = extensionConfiguration;
+    if (showCoverage && showResultsIn !== "testCoverage") {
       coverageByFile.forEach((coverage, file) => {
         const problems = findProblems(coverage);
         if (!problems.length || editedFiles.has(file)) return;
@@ -287,9 +298,10 @@ export async function activate(
       const uncoveredLines = new Set(
         details.filter(({ hit }) => hit === 0).map(({ line }) => line),
       );
-      coverage.uncoveredBranches.forEach((count, line) => {
+      coverage.branches.forEach(({ found, hit }, line) => {
+        const count = found - hit;
         // If the next line didn't run, it is the block that this line didn't enter
-        if (uncoveredLines.has(line + 1)) return;
+        if (!count || uncoveredLines.has(line + 1)) return;
         const branches = count > 1 ? `${count} branches` : "branch";
         problems.push(createProblem(line, line, branches));
       });

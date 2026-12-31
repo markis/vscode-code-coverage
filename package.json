@@ -7,7 +7,7 @@
   "icon": "images/icon.png",
   "license": "MIT",
   "engines": {
-    "vscode": "^1.66.0"
+    "vscode": "^1.90.0"
   },
   "repository": {
     "type": "git",
@@ -85,6 +85,21 @@
           "type": "boolean",
           "default": true,
           "description": "Enable code coverage on startup"
+        },
+        "markiscodecoverage.showResultsIn": {
+          "type": "string",
+          "enum": [
+            "problems",
+            "testCoverage",
+            "both"
+          ],
+          "enumDescriptions": [
+            "Underline the uncovered lines, and list them in the Problems panel",
+            "Show the percentages in the Explorer, and mark the lines in the margin, like after a test run with coverage. This works best if you run your tests in a terminal",
+            "Show both"
+          ],
+          "default": "problems",
+          "description": "Where to show the results"
         },
         "markiscodecoverage.enableDecorations": {
           "type": "boolean",
@@ -179,7 +194,7 @@
     "@tsconfig/recommended": "^1.0.2",
     "@types/mocha": "^10.0.1",
     "@types/node": "^20.5.0",
-    "@types/vscode": "^1.66.0",
+    "@types/vscode": "^1.90.0",
     "@typescript-eslint/eslint-plugin": "^8.79.0",
     "@typescript-eslint/parser": "^8.79.0",
     "@vscode/test-electron": "^3.1.0",
