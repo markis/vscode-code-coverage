@@ -4,6 +4,7 @@ import { RelativePattern, Uri, workspace, WorkspaceFolder } from "vscode";
 import { findBaseDir } from "./base-dir";
 import { countUncoveredBranches } from "./count-branches";
 import { Coverage } from "./coverage-info";
+import { createExcludeFilter } from "./exclude";
 import { LcovRecord, parseLcov } from "./parse-lcov";
 
 export interface LoadedCoverage {
@@ -20,8 +21,8 @@ interface FileHits {
 
 /**
  * Finds the reports in the workspace and combines them: a line or branch is covered if any
- * report covers it. Reports that can't be used don't affect the others. The log tells why
- * results may be missing.
+ * report covers it. Reports that can't be used don't affect the others. Excluded files are left
+ * out. The log tells why results may be missing.
  */
 export async function loadCoverage(
   searchCriteria: string,
@@ -30,6 +31,8 @@ export async function loadCoverage(
   const reports: string[] = [];
   const foldersWithoutReport: string[] = [];
   const hitsByFile = new Map<string, FileHits>();
+  const isExcluded = createExcludeFilter();
+  const excluded = new Set<string>();
 
   for (const folder of workspace.workspaceFolders ?? []) {
     const found = await findReports(folder, searchCriteria);
@@ -56,6 +59,10 @@ export async function loadCoverage(
           const path = isAbsolute(file) ? file : join(baseDir, file);
           // Uri.file() normalizes the path the way VS Code does for open documents
           const { fsPath } = Uri.file(path);
+          if (isExcluded(fsPath)) {
+            excluded.add(fsPath);
+            continue;
+          }
           files.add(fsPath);
           const hits: FileHits = hitsByFile.get(fsPath) ?? {
             lines: new Map(),
@@ -79,6 +86,13 @@ export async function loadCoverage(
   if (foldersWithoutReport.length) {
     const folders = foldersWithoutReport.join(", ");
     log(`No reports match ${searchCriteria} in ${folders}`);
+  }
+
+  const [firstExcluded] = excluded;
+  if (excluded.size === 1) {
+    log(`Excluded ${firstExcluded}`);
+  } else if (excluded.size) {
+    log(`Excluded ${excluded.size} files, like ${firstExcluded}`);
   }
 
   const coverageByFile = new Map<string, Coverage>();

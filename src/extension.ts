@@ -18,6 +18,7 @@ import {
 } from "vscode";
 import { Coverage, getUncoveredRanges } from "./coverage-info";
 import {
+  CONFIG_OPTION_EXCLUDE,
   CONFIG_OPTION_SEARCH_CRITERIA,
   CONFIG_SECTION_NAME,
   ExtensionConfiguration,
@@ -93,6 +94,8 @@ export async function activate(
     extensionConfiguration.onConfigOptionUpdated((option) => {
       if (option === CONFIG_OPTION_SEARCH_CRITERIA) {
         searchReports();
+      } else if (option === CONFIG_OPTION_EXCLUDE) {
+        refresh();
       } else {
         render();
       }
@@ -181,7 +184,7 @@ export async function activate(
           extensionConfiguration.searchCriteria,
           log,
         );
-        const stillEdited = await findFilesNewerThanReport(
+        const stillEdited = await findFilesWithoutNewerReport(
           editedFiles,
           loaded.coverageByFile,
         );
@@ -194,7 +197,9 @@ export async function activate(
         editedFiles.clear();
         for (const file of stillEdited) {
           editedFiles.add(file);
-          log(`${file} is newer than its report, so its results are hidden`);
+          if (coverageByFile.has(file)) {
+            log(`${file} is newer than its report, so its results are hidden`);
+          }
         }
         // The tests that wrote the reports can't have run with changes that aren't saved
         for (const { isDirty, uri } of workspace.textDocuments) {
@@ -238,12 +243,12 @@ export async function activate(
     if (
       scheme !== "file" ||
       !contentChanges.length ||
-      !coverageByFile.has(fsPath) ||
       editedFiles.has(fsPath)
     ) {
       return;
     }
     editedFiles.add(fsPath);
+    if (!coverageByFile.has(fsPath)) return; // it may have results after the next reload
     log(`${fsPath} was edited, so its results are hidden`);
     diagnostics.delete(document.uri);
     coverageDecorations.update();
@@ -325,17 +330,15 @@ export async function activate(
   };
 }
 
-async function findFilesNewerThanReport(
+async function findFilesWithoutNewerReport(
   files: Set<string>,
   coverageByFile: Map<string, Coverage>,
 ): Promise<string[]> {
-  const newerFiles: string[] = [];
+  const found: string[] = [];
   for (const file of files) {
-    const coverage = coverageByFile.get(file);
+    const reportedAt = coverageByFile.get(file)?.reportedAt ?? 0;
     const stats = await fs.stat(file).catch(() => undefined); // it may be gone
-    if (coverage && stats && stats.mtimeMs > coverage.reportedAt) {
-      newerFiles.push(file);
-    }
+    if (stats && stats.mtimeMs > reportedAt) found.push(file);
   }
-  return newerFiles;
+  return found;
 }

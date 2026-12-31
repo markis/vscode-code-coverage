@@ -11,6 +11,7 @@ export const CONFIG_OPTION_SEARCH_CRITERIA = "searchCriteria";
 export const CONFIG_OPTION_COVERAGE_THRESHOLD = "coverageThreshold";
 export const CONFIG_OPTION_SHOW_DECORATIONS = "enableDecorations";
 export const CONFIG_OPTION_BRANCH_COVERAGE = "enableBranchCoverage";
+export const CONFIG_OPTION_EXCLUDE = "exclude"; // each workspace folder can have its own
 
 export const DEFAULT_SEARCH_CRITERIA = "coverage/lcov*.info";
 export const DEFAULT_CODE_COVERAGE_THRESHOLD = 80;
@@ -145,6 +146,9 @@ export class ExtensionConfiguration extends Disposable {
       );
 
       this._onConfigOptionUpdated.fire(CONFIG_OPTION_BRANCH_COVERAGE);
+    }
+    if (this._hasBeenUpdated(evtSrc, CONFIG_OPTION_EXCLUDE)) {
+      this._onConfigOptionUpdated.fire(CONFIG_OPTION_EXCLUDE);
     }
   }
 

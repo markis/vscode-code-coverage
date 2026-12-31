@@ -18,6 +18,7 @@ suite("ExtensionConfiguration", () => {
       coverageThreshold: 30,
       enableDecorations: true,
       enableBranchCoverage: false,
+      exclude: { legacy: true },
     };
     configuration.dispatchConfigUpdate({ affectsConfiguration: () => true }, {
       has: (option: string) => option in saved,
