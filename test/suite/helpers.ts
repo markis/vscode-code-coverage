@@ -106,6 +106,20 @@ export async function restoreSettings() {
   changedSettings.clear();
 }
 
+/** Records the patterns that files are searched with until restoreFiles() is called. */
+export function recordSearches(): string[] {
+  const original = workspace.findFiles;
+  const patterns: string[] = [];
+  workspace.findFiles = (include, ...args) => {
+    patterns.push(typeof include === "string" ? include : include.pattern);
+    return original(include, ...args);
+  };
+  undoChanges.push(async () => {
+    workspace.findFiles = original;
+  });
+  return patterns;
+}
+
 /** Builds an lcov record from line numbers mapped to hit counts. */
 export function record(file: string, hits: Record<number, number>): string {
   const lines = Object.entries(hits);

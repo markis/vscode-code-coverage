@@ -24,6 +24,7 @@ import {
   openFile,
   record,
   recordHighlights,
+  recordSearches,
   restoreFiles,
   restoreSettings,
   root,
@@ -519,6 +520,8 @@ suite("code-coverage", function () {
       "packages/a/a.ts": "export {};\n",
       "packages/a/coverage/lcov.info":
         record("index.ts", { 1: 0 }) + record("a.ts", { 1: 0 }),
+      "packages/b/index.ts": "export {};\n", // and so does another package
+      "packages/b/a.ts": "export {};\n",
       "packages/b/src/b.ts": "export {};\n",
       "packages/b/coverage/lcov.info": record("src/b.ts", { 1: 0 }),
     });
@@ -545,6 +548,225 @@ suite("code-coverage", function () {
     await show();
 
     assert.deepStrictEqual(uncoveredBlocks("packages/a/index.ts"), [[1, 1]]);
+  });
+
+  test("finds the package that is named like the folder of its report", async () => {
+    const apps = ["admin", "docs", "shop", "site", "web"];
+    const files = apps.flatMap((app, i) => [
+      [`apps/${app}/src/main.ts`, "export {};\n"],
+      [
+        `coverage/apps/${app}/lcov.info`,
+        record("./src/main.ts", { [i + 1]: 0 }),
+      ],
+    ]);
+    await changeFiles(Object.fromEntries(files));
+    await updateSetting(
+      "markiscodecoverage.searchCriteria",
+      "coverage/apps/*/lcov.info",
+    );
+    await show();
+
+    assert.deepStrictEqual(
+      apps.map((app) => uncoveredBlocks(`apps/${app}/src/main.ts`)),
+      apps.map((_, i) => [[i + 1, i + 1]]),
+    );
+  });
+
+  test("finds the package that has the most files of a report", async () => {
+    await changeFiles({
+      "apps/shop/src/{cart.ts": "export {};\n",
+      "apps/shop/src/main.ts": "export {};\n",
+      "apps/shop/src/{id.ts": "export {};\n",
+      "apps/web/src/main.ts": "export {};\n", // has most of the files too
+      "apps/web/src/{id.ts": "export {};\n",
+      "node_modules/web/src/{cart.ts": "export {};\n",
+      "node_modules/web/src/main.ts": "export {};\n",
+      "node_modules/web/src/{id.ts": "export {};\n",
+      "coverage/web/lcov.info":
+        record("src/{id.ts", { 1: 0 }) +
+        record("src/main.ts", { 2: 0 }) +
+        record("src/{cart.ts", { 3: 0 }),
+    });
+    await updateSetting(
+      "markiscodecoverage.searchCriteria",
+      "coverage/web/lcov.info",
+    );
+    await show();
+
+    assert.deepStrictEqual(uncoveredBlocks("apps/shop/src/{id.ts"), [[1, 1]]);
+    assert.deepStrictEqual(uncoveredBlocks("apps/shop/src/main.ts"), [[2, 2]]);
+    assert.deepStrictEqual(uncoveredBlocks("apps/shop/src/{cart.ts"), [[3, 3]]);
+  });
+
+  test("finds the package of a report next to an older copy of it", async () => {
+    // The search only looks for the first 20 files, and one of them is only left in the copy
+    const files = Array.from({ length: 30 }, (_, i) => `src/file${i}.ts`);
+    const older = files.slice(0, 20);
+    const newer = files.slice(1);
+    await changeFiles({
+      ...Object.fromEntries(newer.map((file) => [`apps/web/${file}`, "\n"])),
+      ...Object.fromEntries(older.map((file) => [`apps/old/${file}`, "\n"])),
+      "reports/lcov.info": files.map((file) => record(file, { 1: 0 })).join(""),
+    });
+    await updateSetting(
+      "markiscodecoverage.searchCriteria",
+      "reports/lcov.info",
+    );
+    await show();
+
+    assert.deepStrictEqual(uncoveredBlocks("apps/web/src/file1.ts"), [[1, 1]]);
+    assert.deepStrictEqual(uncoveredBlocks("apps/old/src/file1.ts"), []);
+  });
+
+  test("finds the package of a report if the workspace folder has one of its files", async () => {
+    await changeFiles({
+      "apps/web/index.ts": "export {};\n",
+      "apps/web/src/cart.ts": "export {};\n",
+      "apps/web/src/main.ts": "export {};\n",
+      "coverage/web/lcov.info":
+        record("index.ts", { 1: 0 }) +
+        record("src/cart.ts", { 2: 0 }) +
+        record("src/main.ts", { 3: 0 }),
+    });
+    await updateSetting(
+      "markiscodecoverage.searchCriteria",
+      "coverage/web/lcov.info",
+    );
+    await show();
+
+    assert.deepStrictEqual(uncoveredBlocks("index.ts"), []);
+    assert.deepStrictEqual(uncoveredBlocks("apps/web/index.ts"), [[1, 1]]);
+    assert.deepStrictEqual(uncoveredBlocks("apps/web/src/main.ts"), [[3, 3]]);
+  });
+
+  test("finds the package of a report that starts with files outside of it", async () => {
+    const shared = Array.from({ length: 30 }, (_, i) => `shared/file${i}.ts`);
+    await changeFiles({
+      ...Object.fromEntries(shared.map((file) => [`apps/${file}`, ""])),
+      "apps/web/src/main.ts": "export {};\n",
+      "reports/outside.info":
+        shared.map((file) => record(`../${file}`, {})).join("") +
+        record("src/main.ts", { 1: 0 }),
+    });
+    await updateSetting(
+      "markiscodecoverage.searchCriteria",
+      "reports/outside.info",
+    );
+    await show();
+
+    assert.deepStrictEqual(uncoveredBlocks("apps/web/src/main.ts"), [[1, 1]]);
+  });
+
+  test("finds the package of a report with long paths or special characters", async () => {
+    const numbers = Array.from({ length: 50 }, (_, i) => i);
+    const folder = "a/b/c/d/e/f/g/h/i/j/k/l/m/n/o/p/q/r/s/t/u/v/w/x/y/z";
+    const long = numbers.map((i) => `${folder}/a-rather-long-name-${i}.ts`);
+    const special = numbers.map((i) => `src/[id${i}]/{a,b}.ts`);
+    await changeFiles({
+      ...Object.fromEntries(long.map((file) => [`apps/long/${file}`, ""])),
+      ...Object.fromEntries(special.map((file) => [`apps/web/${file}`, ""])),
+      "coverage/1/lcov.info": long.map((file) => record(file, {})).join(""),
+      "coverage/2/lcov.info": special.map((file) => record(file, {})).join(""),
+    });
+    await updateSetting(
+      "markiscodecoverage.searchCriteria",
+      "coverage/*/lcov.info",
+    );
+    await show();
+
+    const hasResults = (file: string) =>
+      extension.coverageByFile.has(uri(file).fsPath);
+    assert.ok(hasResults(`apps/long/${long[0]}`));
+    assert.ok(hasResults("apps/web/src/[id0]/{a,b}.ts"));
+  });
+
+  test("searches for the package of a report only once", async () => {
+    await changeFiles({
+      "apps/web/src/main.ts": "export {};\n",
+      "coverage/web/lcov.info": record("src/main.ts", { 1: 0 }),
+    });
+    await settle();
+    await updateSetting("markiscodecoverage.searchCriteria", "coverage/web/*");
+    await show();
+
+    const searches = recordSearches();
+    await show();
+
+    assert.deepStrictEqual(Array.from(new Set(searches)), ["coverage/web/*"]);
+    assert.deepStrictEqual(uncoveredBlocks("apps/web/src/main.ts"), [[1, 1]]);
+  });
+
+  test("finds the package of a report again after it moved", async () => {
+    await changeFiles({
+      "apps/web/src/cart.ts": "export {};\n",
+      "apps/web/src/main.ts": "export {};\n",
+      "coverage/web/lcov.info":
+        record("src/cart.ts", { 1: 0 }) + record("src/main.ts", { 2: 0 }),
+    });
+    await updateSetting("markiscodecoverage.searchCriteria", "coverage/web/*");
+    await show();
+    assert.deepStrictEqual(uncoveredBlocks("apps/web/src/main.ts"), [[2, 2]]);
+
+    await changeFiles({
+      "apps/web/src/main.ts": null, // the other file is left behind
+      "packages/web/src/cart.ts": "export {};\n",
+      "packages/web/src/main.ts": "export {};\n",
+    });
+    await show();
+
+    assert.deepStrictEqual(uncoveredBlocks("packages/web/src/main.ts"), [
+      [2, 2],
+    ]);
+  });
+
+  test("does not use the results of a package that is gone", async () => {
+    await changeFiles({
+      "apps/web/src/main.ts": "export {};\n",
+      "coverage/apps/old/lcov.info":
+        record("src/[id].ts", { 1: 0 }) + record("src/main.ts", { 1: 0 }),
+    });
+    await updateSetting(
+      "markiscodecoverage.searchCriteria",
+      "coverage/apps/*/lcov.info",
+    );
+    await show();
+
+    assert.deepStrictEqual(uncoveredBlocks("apps/web/src/main.ts"), []);
+  });
+
+  test("finds the package of a report among many that have one of its files", async () => {
+    const others = Array.from({ length: 30 }, (_, i) => `packages/a${i}`);
+    await changeFiles({
+      ...Object.fromEntries(others.map((dir) => [`${dir}/src/main.ts`, ""])),
+      "packages/b/src/main.ts": "export {};\n",
+      "packages/b/src/[id].ts": "export {};\n",
+      "packages/b/src/[slug].ts": "export {};\n",
+      "coverage/unit/lcov.info":
+        record("src/main.ts", { 1: 0 }) +
+        record("src/[id].ts", { 1: 0 }) +
+        record("src/[slug].ts", { 1: 0 }),
+    });
+    await updateSetting(
+      "markiscodecoverage.searchCriteria",
+      "coverage/unit/lcov.info",
+    );
+    await show();
+
+    assert.deepStrictEqual(uncoveredBlocks("packages/b/src/main.ts"), [[1, 1]]);
+    assert.deepStrictEqual(uncoveredBlocks("packages/a0/src/main.ts"), []);
+  });
+
+  test("does not guess which package a report belongs to", async () => {
+    await changeFiles({
+      "packages/a/src/main.ts": "export {};\n",
+      "packages/b/src/main.ts": "export {};\n",
+      "reports/lcov.info": record("src/main.ts", { 1: 0 }),
+    });
+    await updateSetting("markiscodecoverage.searchCriteria", "reports/*.info");
+    await show();
+
+    assert.deepStrictEqual(uncoveredBlocks("packages/a/src/main.ts"), []);
+    assert.deepStrictEqual(uncoveredBlocks("packages/b/src/main.ts"), []);
   });
 
   test("prefers the workspace folder over a copy of the files next to the report", async () => {

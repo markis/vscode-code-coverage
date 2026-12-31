@@ -1,8 +1,9 @@
-import { existsSync, promises as fs } from "fs";
-import { dirname, isAbsolute, join, relative, sep } from "path";
+import { promises as fs } from "fs";
+import { isAbsolute, join, relative, sep } from "path";
 import { RelativePattern, Uri, workspace, WorkspaceFolder } from "vscode";
+import { findBaseDir } from "./base-dir";
 import { Coverage } from "./coverage-info";
-import { LcovRecord, parseLcov } from "./parse-lcov";
+import { parseLcov } from "./parse-lcov";
 
 export interface LoadedCoverage {
   /** The paths of the reports that were found */
@@ -30,7 +31,11 @@ export async function loadCoverage(
         const records = parseLcov(await fs.readFile(report, "utf8"));
         if (!records.length) log(`${report} has no coverage data`);
 
-        const baseDir = findBaseDir(folder.uri.fsPath, report, records);
+        const baseDir = await findBaseDir(
+          folder,
+          report,
+          records.map(({ file }) => file),
+        );
         for (const { file, lines } of records) {
           const path = isAbsolute(file) ? file : join(baseDir, file);
           // Uri.file() normalizes the path the way VS Code does for open documents
@@ -79,34 +84,4 @@ export async function findReports(
     (path) =>
       !relative(folder.uri.fsPath, path).split(sep).includes("node_modules"),
   );
-}
-
-/**
- * Relative paths start at the directory the tests ran in. That is the workspace folder, unless
- * a directory closer to the report has more of its files, like a package in a monorepo.
- */
-function findBaseDir(
-  folder: string,
-  report: string,
-  records: LcovRecord[],
-): string {
-  const files = records
-    .map(({ file }) => file)
-    .filter((file) => !isAbsolute(file))
-    .slice(0, 50);
-  const countFiles = (dir: string) =>
-    files.filter((file) => existsSync(join(dir, file))).length;
-
-  let baseDir = folder;
-  let mostFound = countFiles(folder);
-  let dir = dirname(report);
-  while (dir !== folder && dir !== dirname(dir)) {
-    const found = countFiles(dir);
-    if (found > mostFound) {
-      baseDir = dir;
-      mostFound = found;
-    }
-    dir = dirname(dir);
-  }
-  return baseDir;
 }
