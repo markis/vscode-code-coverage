@@ -235,16 +235,16 @@ export async function activate(
     fileCoverageInfoProvider.updateFileDecorations();
   }
 
-  // Report the uncovered lines in the Problems panel
+  // Report the uncovered lines and branches in the Problems panel
   function updateDiagnostics() {
     const outdated = new Set<string>();
     diagnostics.forEach((uri) => outdated.add(uri.fsPath));
 
     if (extensionConfiguration.showCoverage) {
       coverageByFile.forEach((coverage, file) => {
-        const uncovered = getUncoveredRanges(coverage);
-        if (!uncovered.length || editedFiles.has(file)) return;
-        diagnostics.set(Uri.file(file), uncovered.map(toDiagnostic));
+        const problems = findProblems(coverage);
+        if (!problems.length || editedFiles.has(file)) return;
+        diagnostics.set(Uri.file(file), problems);
         outdated.delete(file);
       });
     }
@@ -252,10 +252,29 @@ export async function activate(
     outdated.forEach((file) => diagnostics.delete(Uri.file(file)));
   }
 
-  function toDiagnostic([first, last]: [number, number]) {
+  function findProblems(coverage: Coverage): Diagnostic[] {
+    const problems = getUncoveredRanges(coverage).map(([first, last]) =>
+      createProblem(first, last, first === last ? "line" : "lines"),
+    );
+    if (extensionConfiguration.enableBranchCoverage) {
+      const { details } = coverage.lines;
+      const uncoveredLines = new Set(
+        details.filter(({ hit }) => hit === 0).map(({ line }) => line),
+      );
+      coverage.uncoveredBranches.forEach((count, line) => {
+        // If the next line didn't run, it is the block that this line didn't enter
+        if (uncoveredLines.has(line + 1)) return;
+        const branches = count > 1 ? `${count} branches` : "branch";
+        problems.push(createProblem(line, line, branches));
+      });
+    }
+    return problems;
+  }
+
+  function createProblem(first: number, last: number, what: string) {
     return new Diagnostic(
       new Range(first - 1, 0, last - 1, 1000),
-      `[${packageInfo.name}] ${first === last ? "line" : "lines"} not covered`,
+      `[${packageInfo.name}] ${what} not covered`,
       DiagnosticSeverity.Information,
     );
   }

@@ -81,6 +81,11 @@
           "type": "boolean",
           "default": false,
           "description": "Enable highlights for uncovered lines (on top of diagnostics)"
+        },
+        "markiscodecoverage.enableBranchCoverage": {
+          "type": "boolean",
+          "default": true,
+          "description": "Also report the branches that no test takes, such as the missing else of an if"
         }
       }
     },

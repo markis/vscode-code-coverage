@@ -3,12 +3,21 @@ export interface LineCoverageInfo {
   line: number;
 }
 
+export interface BranchCoverageInfo {
+  hit: number;
+  /** Not the same in reports from different tools */
+  id: string;
+  line: number;
+}
+
 export interface Coverage {
   lines: {
     found: number;
     hit: number;
     details: LineCoverageInfo[];
   };
+  /** The number of branches that weren't taken, by line number. Only for lines that ran. */
+  uncoveredBranches: Map<number, number>;
   /** When the newest report that covers the file was written, in milliseconds since 1970 */
   reportedAt: number;
 }

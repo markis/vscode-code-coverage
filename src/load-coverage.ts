@@ -2,8 +2,9 @@ import { promises as fs } from "fs";
 import { isAbsolute, join, relative, sep } from "path";
 import { RelativePattern, Uri, workspace, WorkspaceFolder } from "vscode";
 import { findBaseDir } from "./base-dir";
+import { countUncoveredBranches } from "./count-branches";
 import { Coverage } from "./coverage-info";
-import { parseLcov } from "./parse-lcov";
+import { LcovRecord, parseLcov } from "./parse-lcov";
 
 export interface LoadedCoverage {
   /** The paths of the reports that were found */
@@ -11,17 +12,22 @@ export interface LoadedCoverage {
   coverageByFile: Map<string, Coverage>;
 }
 
+interface FileHits {
+  lines: Map<number, number>;
+  records: LcovRecord[];
+  reportedAt: number;
+}
+
 /**
- * Finds the reports in the workspace and combines them: a line is covered if any report
- * covers it. Reports that can't be used are logged and don't affect the others.
+ * Finds the reports in the workspace and combines them: a line or branch is covered if any
+ * report covers it. Reports that can't be used are logged and don't affect the others.
  */
 export async function loadCoverage(
   searchCriteria: string,
   log: (message: string) => void,
 ): Promise<LoadedCoverage> {
   const reports: string[] = [];
-  const hitsByFile = new Map<string, Map<number, number>>();
-  const reportedAt = new Map<string, number>();
+  const hitsByFile = new Map<string, FileHits>();
 
   for (const folder of workspace.workspaceFolders ?? []) {
     for (const report of await findReports(folder, searchCriteria)) {
@@ -36,18 +42,21 @@ export async function loadCoverage(
           report,
           records.map(({ file }) => file),
         );
-        for (const { file, lines } of records) {
+        for (const record of records) {
+          const { file, lines } = record;
           const path = isAbsolute(file) ? file : join(baseDir, file);
           // Uri.file() normalizes the path the way VS Code does for open documents
           const { fsPath } = Uri.file(path);
-          const hits = hitsByFile.get(fsPath) ?? new Map<number, number>();
+          const hits: FileHits = hitsByFile.get(fsPath) ?? {
+            lines: new Map(),
+            records: [],
+            reportedAt: 0,
+          };
           hitsByFile.set(fsPath, hits);
-          reportedAt.set(
-            fsPath,
-            Math.max(mtimeMs, reportedAt.get(fsPath) ?? 0),
-          );
+          hits.reportedAt = Math.max(hits.reportedAt, mtimeMs);
+          hits.records.push(record);
           for (const { line, hit } of lines) {
-            hits.set(line, (hits.get(line) ?? 0) + hit);
+            hits.lines.set(line, (hits.lines.get(line) ?? 0) + hit);
           }
         }
       } catch (error) {
@@ -57,12 +66,13 @@ export async function loadCoverage(
   }
 
   const coverageByFile = new Map<string, Coverage>();
-  hitsByFile.forEach((hits, file) => {
-    const details = Array.from(hits, ([line, hit]) => ({ line, hit }));
+  hitsByFile.forEach(({ lines, records, reportedAt }, file) => {
+    const details = Array.from(lines, ([line, hit]) => ({ line, hit }));
     const hit = details.filter((line) => line.hit > 0).length;
     coverageByFile.set(file, {
       lines: { found: details.length, hit, details },
-      reportedAt: reportedAt.get(file)!,
+      uncoveredBranches: countUncoveredBranches(records),
+      reportedAt,
     });
   });
   return { reports, coverageByFile };
