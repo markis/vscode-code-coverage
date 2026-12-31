@@ -6,6 +6,7 @@ import {
   DecorationOptions,
   Event,
   languages,
+  OutputChannel,
   RelativePattern,
   TextEditor,
   TextEditorDecorationType,
@@ -104,6 +105,42 @@ export async function updateSetting(name: string, value: unknown) {
 export async function restoreSettings() {
   for (const name of changedSettings) await updateSetting(name, undefined);
   changedSettings.clear();
+}
+
+/** Records what is written to an output channel, without the time, until restoreFiles() is called. */
+export function recordOutput(channel: OutputChannel): string[] {
+  const original = channel.appendLine;
+  const messages: string[] = [];
+  channel.appendLine = (line) => {
+    messages.push(line.replace(/^\[.+?\] /, ""));
+    original.call(channel, line);
+  };
+  undoChanges.push(async () => {
+    channel.appendLine = original;
+  });
+  return messages;
+}
+
+/**
+ * Adds a folder to the ones the extension sees, until restoreFiles() is called. Adding it for
+ * real could restart the extension host.
+ */
+export function pretendWorkspaceFolder(folder: string) {
+  const original = Object.getOwnPropertyDescriptor(
+    workspace,
+    "workspaceFolders",
+  )!;
+  const folders = [
+    ...workspace.workspaceFolders!,
+    { uri: uri(folder), name: folder, index: 1 },
+  ];
+  Object.defineProperty(workspace, "workspaceFolders", {
+    configurable: true,
+    get: () => folders,
+  });
+  undoChanges.push(async () => {
+    Object.defineProperty(workspace, "workspaceFolders", original);
+  });
 }
 
 /** Records the patterns that files are searched with until restoreFiles() is called. */

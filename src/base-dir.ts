@@ -24,6 +24,7 @@ export async function findBaseDir(
   folder: WorkspaceFolder,
   report: string,
   sourceFiles: string[],
+  log: (message: string) => void,
 ): Promise<string> {
   const files = sourceFiles
     .filter((file) => !isAbsolute(file))
@@ -56,10 +57,15 @@ export async function findBaseDir(
     .map((candidate) => ({ ...candidate, found: countFiles(candidate.dir) }))
     .filter(({ found }) => isMost(found))
     .sort(compareCandidates);
-  const [first, second] = candidates;
+  const [first] = candidates;
   if (!first) return baseDir;
-  // The results of another package would be misleading, so don't guess
-  if (second && compareCandidates(first, second) === 0) return baseDir;
+  const best = candidates.filter((other) => !compareCandidates(first, other));
+  if (best.length > 1) {
+    // The results of another package would be misleading, so don't guess
+    const [a, b] = best.map(({ dir }) => dir).sort();
+    log(`${report} could belong to ${a} or ${b}`);
+    return baseDir;
+  }
   foundDirs.set(report, first.dir);
   return first.dir;
 }

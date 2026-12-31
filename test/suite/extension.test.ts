@@ -24,6 +24,7 @@ import {
   openFile,
   record,
   recordHighlights,
+  recordOutput,
   recordSearches,
   restoreFiles,
   restoreSettings,
@@ -40,6 +41,7 @@ suite("code-coverage", function () {
   this.timeout(30000);
 
   let extension: ExtensionExports;
+  let logged: string[];
 
   const show = () => commands.executeCommand("code-coverage.show");
   const hide = () => commands.executeCommand("code-coverage.hide");
@@ -61,11 +63,14 @@ suite("code-coverage", function () {
     extension = await extensions
       .getExtension("markis.code-coverage")!
       .activate();
+    logged = recordOutput(extension.output);
     await openFile("index.ts");
     await show();
   });
 
-  teardown(async () => {
+  teardown(async function () {
+    // This can explain a failure that is hard to repeat
+    if (this.currentTest?.isFailed()) console.log(logged.join("\n"));
     await commands.executeCommand("workbench.action.files.revert");
     await commands.executeCommand("workbench.action.closeAllEditors");
     await restoreSettings();
@@ -218,6 +223,64 @@ suite("code-coverage", function () {
     );
 
     assert.deepStrictEqual(uncoveredBlocks("index.ts"), []);
+  });
+
+  test("logs whose results stay hidden after a reload", async () => {
+    await changeFiles({
+      "edited.ts": "export {};\n",
+      "coverage/lcov.info": record("edited.ts", { 1: 0 }),
+    });
+    await settle();
+    const { fsPath } = uri("edited.ts");
+    const output = recordOutput(extension.output);
+    const reload = async () => {
+      output.length = 0;
+      await show();
+      return Array.from(new Set(output)); // there may be more than one reload
+    };
+    const loaded = `Loaded 1 file from ${uri("coverage/lcov.info").fsPath}`;
+
+    const other = await openFile("index.ts"); // it has no results to hide
+    await other.edit((edit) => edit.insert(new Position(0, 0), "// new\n"));
+    assert.deepStrictEqual(await reload(), [loaded]);
+    await commands.executeCommand("workbench.action.files.revert");
+
+    const editor = await openFile("edited.ts");
+    await editor.edit((edit) => edit.insert(new Position(0, 0), "// new\n"));
+    assert.deepStrictEqual(await reload(), [
+      loaded,
+      `${fsPath} has unsaved changes, so its results are hidden`,
+    ]);
+
+    await editor.document.save();
+    assert.deepStrictEqual(await reload(), [
+      loaded,
+      `${fsPath} is newer than its report, so its results are hidden`,
+    ]);
+  });
+
+  test("logs that an edited file's results are hidden", async () => {
+    const output = recordOutput(extension.output);
+
+    const editor = await openFile("index.ts");
+    await editor.edit((edit) => edit.insert(new Position(0, 0), "// new\n"));
+    await editor.edit((edit) => edit.insert(new Position(0, 0), "// new\n"));
+
+    assert.deepStrictEqual(
+      output.filter((message) => message.includes("edited")),
+      [`${uri("index.ts").fsPath} was edited, so its results are hidden`],
+    );
+  });
+
+  test("logs that all results are hidden", async () => {
+    const hidden = 'The results are hidden until you run "Show Code Coverage"';
+    const output = recordOutput(extension.output);
+    await hide();
+    assert.ok(output.includes(hidden));
+
+    output.length = 0;
+    await updateSetting("markiscodecoverage.searchCriteria", "nothing/*.info");
+    await eventually(() => output.includes(hidden), "message after a reload");
   });
 
   test("does not confuse a file with its old version in a diff", async () => {
