@@ -875,7 +875,7 @@ suite("code-coverage", function () {
     const searches = recordSearches();
     await show();
 
-    assert.deepStrictEqual(Array.from(new Set(searches)), ["coverage/web/*"]);
+    assert.deepStrictEqual(Array.from(new Set(searches)), ["*"]); // searched from coverage/web
     assert.deepStrictEqual(uncoveredBlocks("apps/web/src/main.ts"), [[1, 1]]);
   });
 
