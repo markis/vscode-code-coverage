@@ -127,7 +127,9 @@ export async function findReports(
 ): Promise<string[]> {
   const files = await workspace.findFiles(
     new RelativePattern(folder, searchCriteria),
-    null, // coverage folders are often hidden with files.exclude
+    // files.exclude isn't used because coverage folders are often hidden with it, but
+    // dependencies and git data are left out so the search doesn't walk them
+    searchExclude(searchCriteria),
   );
   const paths = files.map((file) => file.fsPath);
   if (searchCriteria.includes("node_modules")) return paths;
@@ -137,4 +139,35 @@ export async function findReports(
     (path) =>
       !relative(folder.uri.fsPath, path).split(sep).includes("node_modules"),
   );
+}
+
+const SKIPPED_DIRS = ["node_modules", ".git"];
+
+/** The folders that aren't searched for reports, unless the search pattern names them. */
+export function searchExclude(searchCriteria: string): string | null {
+  const segments = searchCriteria.split(/[\\/]/);
+  const skipped = SKIPPED_DIRS.filter((dir) => !segments.includes(dir));
+  if (!skipped.length) return null;
+  return skipped.length === 1
+    ? `**/${skipped[0]}/**`
+    : `**/{${skipped.join(",")}}/**`;
+}
+
+/**
+ * A pattern for the folders that can hold reports, like "{coverage,coverage/lcov}" for
+ * "coverage/lcov/*.info". Folders are only listed up to the first glob character.
+ * @returns undefined if reports are right in the workspace folder, or the first folder
+ * is a glob, since then any folder could hold them
+ */
+export function reportFoldersPattern(
+  searchCriteria: string,
+): string | undefined {
+  const dirs: string[] = [];
+  const segments = searchCriteria.split(/[\\/]/).slice(0, -1);
+  for (const segment of segments) {
+    if (/[*?[\]{}]/.test(segment)) break;
+    dirs.push(dirs.length ? `${dirs[dirs.length - 1]}/${segment}` : segment);
+  }
+  if (!dirs.length) return undefined;
+  return dirs.length === 1 ? dirs[0] : `{${dirs.join(",")}}`;
 }

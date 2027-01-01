@@ -25,7 +25,11 @@ import {
 } from "./extension-configuration";
 import { CoverageDecorations } from "./coverage-decorations";
 import { FileCoverageInfoProvider } from "./file-coverage-info-provider";
-import { findReports, loadCoverage } from "./load-coverage";
+import {
+  findReports,
+  loadCoverage,
+  reportFoldersPattern,
+} from "./load-coverage";
 import { TestCoverage } from "./test-coverage";
 import { debounce } from "./utils";
 
@@ -138,9 +142,20 @@ export async function activate(
       reportWatcher.onDidChange(refreshSoon);
 
       // When a folder is created, replaced or deleted, there may be no events for the files
-      // in it
+      // in it. Only the folders that can hold reports are watched, because watching the
+      // whole workspace floods the extension with events from builds, installs and agents.
+      const folderPattern = reportFoldersPattern(
+        extensionConfiguration.searchCriteria,
+      );
+      if (!folderPattern) {
+        watchers.push(reportWatcher);
+        continue;
+      }
       const folderWatcher = workspace.createFileSystemWatcher(
-        new RelativePattern(folder, "**"),
+        new RelativePattern(folder, folderPattern),
+        false,
+        true, // a folder's content changing is already covered by the report watcher
+        false,
       );
       folderWatcher.onDidCreate(async ({ fsPath }) => {
         const stats = await fs.stat(fsPath).catch(() => undefined); // it may be gone
@@ -151,7 +166,6 @@ export async function activate(
           report === fsPath || report.startsWith(fsPath + sep);
         if (reports.some(isInside)) refreshSoon();
       };
-      folderWatcher.onDidChange(refreshIfReportIn); // it was replaced
       folderWatcher.onDidDelete(refreshIfReportIn);
 
       watchers.push(reportWatcher, folderWatcher);

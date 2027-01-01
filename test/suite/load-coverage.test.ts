@@ -1,5 +1,9 @@
 import * as assert from "assert";
-import { loadCoverage } from "../../src/load-coverage";
+import {
+  loadCoverage,
+  reportFoldersPattern,
+  searchExclude,
+} from "../../src/load-coverage";
 import {
   changeFiles,
   pretendWorkspaceFolder,
@@ -181,5 +185,40 @@ suite("loadCoverage", () => {
       `Loaded 2 files from ${path("reports/packages.info")}, ` +
         `but 2 of them don't exist, like ${path("src/main.ts")}`,
     ]);
+  });
+});
+
+suite("searchExclude", () => {
+  test("leaves out dependencies and git data", () => {
+    assert.strictEqual(
+      searchExclude("**/lcov.info"),
+      "**/{node_modules,.git}/**",
+    );
+  });
+
+  test("searches a folder the pattern names", () => {
+    assert.strictEqual(
+      searchExclude("node_modules/pkg/lcov.info"),
+      "**/.git/**",
+    );
+  });
+});
+
+suite("reportFoldersPattern", () => {
+  test("watches the folders up to the first glob", () => {
+    assert.strictEqual(reportFoldersPattern("coverage/lcov*.info"), "coverage");
+    assert.strictEqual(
+      reportFoldersPattern("coverage/lcov/*.info"),
+      "{coverage,coverage/lcov}",
+    );
+    assert.strictEqual(
+      reportFoldersPattern("out/**/coverage/lcov.info"),
+      "out",
+    );
+  });
+
+  test("watches no folders when any folder could hold reports", () => {
+    assert.strictEqual(reportFoldersPattern("lcov.info"), undefined);
+    assert.strictEqual(reportFoldersPattern("**/lcov.info"), undefined);
   });
 });
