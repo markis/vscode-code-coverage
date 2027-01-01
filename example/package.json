@@ -9,7 +9,7 @@
   "author": "example@example.com",
   "license": "ISC",
   "devDependencies": {
-    "@types/node": "12.20.55",
+    "@types/node": "26.6.12",
     "nyc": "18.0.0",
     "typescript": "2.9.2"
   }
