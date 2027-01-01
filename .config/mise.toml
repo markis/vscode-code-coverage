@@ -1,0 +1,15 @@
+# Tool pins for local development and CI: the single source of truth.
+#
+# CI (markis/.github hk-check.yml via .github/workflows/check.yml) installs
+# exactly these versions with jdx/mise-action and runs the steps in
+# .config/hk.pkl, so the pre-commit hook, `hk check` and CI agree. Bump
+# versions here only; Renovate's mise manager opens the bump PRs.
+#
+# JS tooling (eslint, prettier, tsc, test runners) stays in package.json and
+# the lockfile; node_modules/.bin is put on PATH so hk runs those versions.
+[tools]
+node = "24.24.0"
+hk = "2.19.0"
+
+[env]
+_.path = ["{{config_root}}/node_modules/.bin"]
