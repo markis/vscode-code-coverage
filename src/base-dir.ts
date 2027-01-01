@@ -94,7 +94,9 @@ async function searchDirs(
     .join(",");
   const matches = await workspace.findFiles(
     new RelativePattern(folder, `**/{${pattern}}`),
-    "**/node_modules/**",
+    "**/{node_modules,.git}/**",
+    // A report usually names far fewer files than this, and it's enough to find the folder
+    1000,
   );
   const filesByDir = new Map<string, number>();
   for (const { fsPath } of matches) {
