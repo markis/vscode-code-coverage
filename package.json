@@ -153,32 +153,6 @@
       }
     ]
   },
-  "eslintConfig": {
-    "env": {
-      "es6": true
-    },
-    "extends": [
-      "eslint:recommended",
-      "prettier"
-    ],
-    "globals": {
-      "Atomics": "readonly",
-      "SharedArrayBuffer": "readonly"
-    },
-    "parser": "@typescript-eslint/parser",
-    "parserOptions": {
-      "ecmaVersion": 2018,
-      "sourceType": "module"
-    },
-    "plugins": [
-      "@typescript-eslint"
-    ],
-    "rules": {
-      "camelcase": 2,
-      "no-undef": 0,
-      "no-unused-vars": 0
-    }
-  },
   "scripts": {
     "vscode:prepublish": "tsc -p ./",
     "compile": "tsc -p ./",
@@ -191,6 +165,7 @@
     "test": "node ./out/test/run-test.js"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@tsconfig/recommended": "^1.0.2",
     "@types/mocha": "^10.0.1",
     "@types/node": "^20.5.0",
