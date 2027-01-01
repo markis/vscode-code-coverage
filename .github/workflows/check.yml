@@ -1,0 +1,21 @@
+---
+name: check
+
+# Lint, format and type checks from .config/hk.pkl at the versions pinned in
+# .config/mise.toml. The VS Code integration tests run in test.yml on three OSes.
+on:
+  push:
+    branches: [main]
+  pull_request:
+  # publish.yml runs this before it publishes
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    uses: markis/.github/.github/workflows/hk-check.yml@91bb493c3a5dc4b4cbcdf9799ee0e1bb54d18a3e # v1.2.0
+    with:
+      setup: npm ci
+      hk-args: "--all --no-fail-fast --skip-step test"
