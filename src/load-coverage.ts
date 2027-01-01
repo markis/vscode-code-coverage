@@ -125,10 +125,20 @@ export async function findReports(
   folder: WorkspaceFolder,
   searchCriteria: string,
 ): Promise<string[]> {
-  const files = await workspace.findFiles(
-    new RelativePattern(folder, searchCriteria),
-    null, // coverage folders are often hidden with files.exclude
-  );
+  // Starting from the folder the pattern names keeps the search from walking the whole
+  // workspace. files.exclude isn't used, because coverage folders are often hidden with it.
+  const { dir, rest } = splitFixedDir(searchCriteria);
+  const files = dir
+    ? await workspace.findFiles(
+        new RelativePattern(Uri.joinPath(folder.uri, dir), rest),
+        null,
+      )
+    : await workspace.findFiles(
+        new RelativePattern(folder, searchCriteria),
+        // Any folder could hold reports, so dependencies and git data are left out. VS Code
+        // applies files.exclude as well then.
+        searchExclude(searchCriteria),
+      );
   const paths = files.map((file) => file.fsPath);
   if (searchCriteria.includes("node_modules")) return paths;
 
@@ -137,4 +147,53 @@ export async function findReports(
     (path) =>
       !relative(folder.uri.fsPath, path).split(sep).includes("node_modules"),
   );
+}
+
+const SKIPPED_DIRS = ["node_modules", ".git"];
+
+/** The folders that aren't searched for reports, unless the search pattern names them. */
+export function searchExclude(searchCriteria: string): string | null {
+  const segments = searchCriteria.split(/[\\/]/);
+  const skipped = SKIPPED_DIRS.filter((dir) => !segments.includes(dir));
+  if (!skipped.length) return null;
+  return skipped.length === 1
+    ? `**/${skipped[0]}/**`
+    : `**/{${skipped.join(",")}}/**`;
+}
+
+/**
+ * A pattern for the folders that can hold reports, like "{coverage,coverage/lcov}" for
+ * "coverage/lcov/*.info". Folders are only listed up to the first glob character.
+ * @returns undefined if reports are right in the workspace folder, or the first folder
+ * is a glob, since then any folder could hold them
+ */
+/** Splits "coverage/**\/lcov.info" into the folders before the first glob and the rest. */
+export function splitFixedDir(searchCriteria: string): {
+  dir: string;
+  rest: string;
+} {
+  const segments = searchCriteria.split(/[\\/]/);
+  let fixed = 0;
+  while (fixed < segments.length - 1 && !/[*?[\]{}]/.test(segments[fixed])) {
+    fixed++;
+  }
+  return {
+    dir: segments.slice(0, fixed).join("/"),
+    rest: segments.slice(fixed).join("/"),
+  };
+}
+
+export function reportFoldersPattern(
+  searchCriteria: string,
+): string | undefined {
+  const dirs: string[] = [];
+  const segments = searchCriteria.split(/[\\/]/).slice(0, -1);
+  for (const segment of segments) {
+    if (/[*?[\]{}]/.test(segment)) break;
+    dirs.push(dirs.length ? `${dirs[dirs.length - 1]}/${segment}` : segment);
+  }
+  if (!dirs.length) return undefined;
+  // Braces even around one folder, because a plain path gets a watcher of its own, which
+  // stops working on some systems when the folder is moved away
+  return `{${dirs.join(",")}}`;
 }
