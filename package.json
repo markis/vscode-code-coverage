@@ -2,7 +2,7 @@
   "name": "code-coverage",
   "displayName": "Code Coverage",
   "description": "Boost test coverage and reliability with this easy-to-use code coverage analysis tool",
-  "version": "1.14.0",
+  "version": "1.14.1",
   "publisher": "markis",
   "icon": "images/icon.png",
   "license": "MIT",
@@ -153,32 +153,6 @@
       }
     ]
   },
-  "eslintConfig": {
-    "env": {
-      "es6": true
-    },
-    "extends": [
-      "eslint:recommended",
-      "prettier"
-    ],
-    "globals": {
-      "Atomics": "readonly",
-      "SharedArrayBuffer": "readonly"
-    },
-    "parser": "@typescript-eslint/parser",
-    "parserOptions": {
-      "ecmaVersion": 2018,
-      "sourceType": "module"
-    },
-    "plugins": [
-      "@typescript-eslint"
-    ],
-    "rules": {
-      "camelcase": 2,
-      "no-undef": 0,
-      "no-unused-vars": 0
-    }
-  },
   "scripts": {
     "vscode:prepublish": "tsc -p ./",
     "compile": "tsc -p ./",
@@ -191,6 +165,7 @@
     "test": "node ./out/test/run-test.js"
   },
   "devDependencies": {
+    "@eslint/js": "^10.0.1",
     "@tsconfig/recommended": "^1.0.2",
     "@types/mocha": "^10.0.1",
     "@types/node": "^26.0.0",
@@ -199,7 +174,7 @@
     "@typescript-eslint/parser": "^8.79.0",
     "@vscode/test-electron": "^3.1.0",
     "@vscode/vsce": "^4.1.1",
-    "eslint": "^8.47.0",
+    "eslint": "^10.0.0",
     "eslint-config-prettier": "^9.0.0",
     "mocha": "^12.0.3",
     "prettier": "^3.0.2",
