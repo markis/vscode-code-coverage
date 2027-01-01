@@ -11,7 +11,7 @@ local linters = new Mapping {
   ["prettier"] = (Builtins.prettier) { glob = sources }
   ["eslint"] = (Builtins.eslint) {
     glob = sources
-    // eslint 8 with the config in package.json
+    // eslint 10 with the flat config in eslint.config.mjs
     check = "eslint --ext .ts {{files}}"
     fix = "eslint --fix --ext .ts {{files}}"
   }
