@@ -1,0 +1,40 @@
+/// hk config: the pre-commit hook, `hk check` and CI (markis/.github
+/// hk-check.yml) all run these steps, with tool versions pinned in
+/// .config/mise.toml. JS tools come from node_modules/.bin (see mise.toml), so
+/// run `npm ci` / `pnpm install` first. See https://hk.jdx.dev.
+amends "package://github.com/jdx/hk/releases/download/v2.11.1/hk@2.11.1#/Config.pkl"
+import "package://github.com/jdx/hk/releases/download/v2.11.1/hk@2.11.1#/Builtins.pkl"
+
+local sources = List("src/**/*.ts", "test/**/*.ts")
+
+local linters = new Mapping {
+  ["prettier"] = (Builtins.prettier) { glob = sources }
+  ["eslint"] = (Builtins.eslint) {
+    glob = sources
+    // eslint 8 with the config in package.json
+    check = "eslint --ext .ts {{files}}"
+    fix = "eslint --fix --ext .ts {{files}}"
+  }
+  ["tsc"] = Builtins.tsc
+}
+
+steps {
+  ...linters
+
+  // Compiles and runs the suite inside a downloaded VS Code (needs a display
+  // on Linux). CI skips this step here: test.yml runs it on Linux, macOS and
+  // Windows.
+  ["test"] {
+    glob = List("src/**", "test/**", "package.json", "package-lock.json", "tsconfig.json")
+    check = "npm test"
+  }
+}
+
+// Checks only: the hook reports problems and changes nothing. Tests are left
+// to `hk check` and CI to keep commits fast.
+hooks {
+  ["pre-commit"] {
+    fix = false
+    steps = linters
+  }
+}

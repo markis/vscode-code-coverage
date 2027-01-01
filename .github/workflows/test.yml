@@ -1,5 +1,8 @@
+---
 name: npm test
 
+# VS Code integration tests on Linux, macOS and Windows. Lint and type checks
+# are in check.yml. Node comes from .config/mise.toml.
 on:
   push:
     branches: [main]
@@ -16,8 +19,6 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        node-version:
-          - 24
         os:
           - ubuntu-latest
           - macos-latest
@@ -29,15 +30,9 @@ jobs:
         run: Xvfb :99 -screen 0 1024x768x24 > /dev/null &
         if: matrix.os == 'ubuntu-latest'
 
-      - uses: actions/checkout@v7
-      - name: Use node ${{ matrix.node-version }}
-        uses: actions/setup-node@v7
-        with:
-          node-version: ${{ matrix.node-version }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: jdx/mise-action@186c1e6956aee58542de6e7351b962c1cfdb5f59 # v5.9.0
       - run: npm ci
-      - run: npm run build --if-present
-      - run: npm run lint --if-present
-        if: matrix.os == 'ubuntu-latest'
       - run: npm test
         env:
           CI: true

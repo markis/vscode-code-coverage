@@ -5,8 +5,11 @@ The `.vscode` folder contains launch configurations so you can test the extensio
 ### Get started
 
 - Clone the repo
-- Install dependencies - `npm install`
-- Run tests - `npm test`
+- Install the pinned Node and hk - `mise install` (versions in `.config/mise.toml`)
+- Install dependencies - `npm ci`
+- Run every check CI runs (prettier, eslint, tsc, then the VS Code tests) - `hk check --all`
+- Optionally add the pre-commit hook (linters only) - `hk install`
+- Run only the tests - `npm test`
 - Open VSCode and run the `Launch Extension` target
 
 ### Tests
