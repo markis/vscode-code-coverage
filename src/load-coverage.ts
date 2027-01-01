@@ -125,12 +125,20 @@ export async function findReports(
   folder: WorkspaceFolder,
   searchCriteria: string,
 ): Promise<string[]> {
-  const files = await workspace.findFiles(
-    new RelativePattern(folder, searchCriteria),
-    // files.exclude isn't used because coverage folders are often hidden with it, but
-    // dependencies and git data are left out so the search doesn't walk them
-    searchExclude(searchCriteria),
-  );
+  // Starting from the folder the pattern names keeps the search from walking the whole
+  // workspace. files.exclude isn't used, because coverage folders are often hidden with it.
+  const { dir, rest } = splitFixedDir(searchCriteria);
+  const files = dir
+    ? await workspace.findFiles(
+        new RelativePattern(Uri.joinPath(folder.uri, dir), rest),
+        null,
+      )
+    : await workspace.findFiles(
+        new RelativePattern(folder, searchCriteria),
+        // Any folder could hold reports, so dependencies and git data are left out. VS Code
+        // applies files.exclude as well then.
+        searchExclude(searchCriteria),
+      );
   const paths = files.map((file) => file.fsPath);
   if (searchCriteria.includes("node_modules")) return paths;
 
@@ -159,6 +167,22 @@ export function searchExclude(searchCriteria: string): string | null {
  * @returns undefined if reports are right in the workspace folder, or the first folder
  * is a glob, since then any folder could hold them
  */
+/** Splits "coverage/**\/lcov.info" into the folders before the first glob and the rest. */
+export function splitFixedDir(searchCriteria: string): {
+  dir: string;
+  rest: string;
+} {
+  const segments = searchCriteria.split(/[\\/]/);
+  let fixed = 0;
+  while (fixed < segments.length - 1 && !/[*?[\]{}]/.test(segments[fixed])) {
+    fixed++;
+  }
+  return {
+    dir: segments.slice(0, fixed).join("/"),
+    rest: segments.slice(fixed).join("/"),
+  };
+}
+
 export function reportFoldersPattern(
   searchCriteria: string,
 ): string | undefined {

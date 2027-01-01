@@ -153,9 +153,6 @@ export async function activate(
       }
       const folderWatcher = workspace.createFileSystemWatcher(
         new RelativePattern(folder, folderPattern),
-        false,
-        true, // a folder's content changing is already covered by the report watcher
-        false,
       );
       folderWatcher.onDidCreate(async ({ fsPath }) => {
         const stats = await fs.stat(fsPath).catch(() => undefined); // it may be gone
@@ -166,6 +163,7 @@ export async function activate(
           report === fsPath || report.startsWith(fsPath + sep);
         if (reports.some(isInside)) refreshSoon();
       };
+      folderWatcher.onDidChange(refreshIfReportIn); // it was replaced
       folderWatcher.onDidDelete(refreshIfReportIn);
 
       watchers.push(reportWatcher, folderWatcher);

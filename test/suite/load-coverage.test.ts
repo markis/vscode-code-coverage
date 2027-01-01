@@ -3,6 +3,7 @@ import {
   loadCoverage,
   reportFoldersPattern,
   searchExclude,
+  splitFixedDir,
 } from "../../src/load-coverage";
 import {
   changeFiles,
@@ -220,5 +221,22 @@ suite("reportFoldersPattern", () => {
   test("watches no folders when any folder could hold reports", () => {
     assert.strictEqual(reportFoldersPattern("lcov.info"), undefined);
     assert.strictEqual(reportFoldersPattern("**/lcov.info"), undefined);
+  });
+});
+
+suite("splitFixedDir", () => {
+  test("splits off the folders before the first glob", () => {
+    assert.deepStrictEqual(splitFixedDir("coverage/lcov*.info"), {
+      dir: "coverage",
+      rest: "lcov*.info",
+    });
+    assert.deepStrictEqual(splitFixedDir("out/**/lcov.info"), {
+      dir: "out",
+      rest: "**/lcov.info",
+    });
+    assert.deepStrictEqual(splitFixedDir("**/lcov.info"), {
+      dir: "",
+      rest: "**/lcov.info",
+    });
   });
 });
