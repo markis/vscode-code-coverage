@@ -2,8 +2,8 @@
 /// hk-check.yml) all run these steps, with tool versions pinned in
 /// .config/mise.toml. JS tools come from node_modules/.bin (see mise.toml), so
 /// run `npm ci` / `pnpm install` first. See https://hk.jdx.dev.
-amends "package://github.com/jdx/hk/releases/download/v2.11.1/hk@2.11.1#/Config.pkl"
-import "package://github.com/jdx/hk/releases/download/v2.11.1/hk@2.11.1#/Builtins.pkl"
+amends "package://github.com/jdx/hk/releases/download/v2.19.0/hk@2.19.0#/Config.pkl"
+import "package://github.com/jdx/hk/releases/download/v2.19.0/hk@2.19.0#/Builtins.pkl"
 
 local sources = List("src/**/*.ts", "test/**/*.ts")
 
