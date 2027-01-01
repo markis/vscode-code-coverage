@@ -875,8 +875,29 @@ suite("code-coverage", function () {
     const searches = recordSearches();
     await show();
 
-    assert.deepStrictEqual(Array.from(new Set(searches)), ["coverage/web/*"]);
+    assert.deepStrictEqual(Array.from(new Set(searches)), ["*"]); // searched from coverage/web
     assert.deepStrictEqual(uncoveredBlocks("apps/web/src/main.ts"), [[1, 1]]);
+  });
+
+  test("doesn't search the workspace when agents create folders", async () => {
+    // 1.14.0 searched the whole workspace for every new folder, which coding agents that
+    // make worktrees, build output and caches turned into a constant load
+    await show();
+    await settle();
+    const searches = recordSearches();
+
+    for (let agent = 1; agent <= 4; agent++) {
+      const files: Record<string, string> = {};
+      for (let dir = 1; dir <= 10; dir++) {
+        files[`worktree-${agent}/dist/chunk-${dir}/index.js`] = "";
+        files[`worktree-${agent}/.cache/task-${dir}/out.txt`] = "";
+      }
+      await changeFilesAndWait(files);
+    }
+    await settle();
+
+    assert.deepStrictEqual(searches, []);
+    assert.deepStrictEqual(uncoveredBlocks("index.ts"), [[6, 6]]);
   });
 
   test("finds the package of a report again after it moved", async () => {
