@@ -25,7 +25,7 @@ import {
 } from "./extension-configuration";
 import { CoverageDecorations } from "./coverage-decorations";
 import { FileCoverageInfoProvider } from "./file-coverage-info-provider";
-import { findReports, loadCoverage } from "./load-coverage";
+import { loadCoverage, reportFoldersPattern } from "./load-coverage";
 import { TestCoverage } from "./test-coverage";
 import { debounce } from "./utils";
 
@@ -75,10 +75,6 @@ export async function activate(
 
   // A test run can write several reports, or one report in several steps
   const [refreshSoon, refreshSoonTeardown] = debounce(refresh, 200);
-  const [findNewReportsSoon, findNewReportsSoonTeardown] = debounce(
-    findNewReports,
-    200,
-  );
   const [updateStatusBarLater, updateStatusBarLaterTeardown] = debounce(
     updateStatusBar,
     500,
@@ -93,7 +89,6 @@ export async function activate(
     fileCoverageInfoProvider,
     testCoverage,
     refreshSoonTeardown,
-    findNewReportsSoonTeardown,
     updateStatusBarLaterTeardown,
     { dispose: disposeWatchers },
     window.registerFileDecorationProvider(fileCoverageInfoProvider),
@@ -138,13 +133,23 @@ export async function activate(
       reportWatcher.onDidChange(refreshSoon);
 
       // When a folder is created, replaced or deleted, there may be no events for the files
-      // in it
-      const folderWatcher = workspace.createFileSystemWatcher(
-        new RelativePattern(folder, "**"),
+      // in it. Only the folders that can hold reports are watched, because watching the
+      // whole workspace floods the extension with events from builds, installs and agents.
+      const folderPattern = reportFoldersPattern(
+        extensionConfiguration.searchCriteria,
       );
+      if (!folderPattern) {
+        watchers.push(reportWatcher);
+        continue;
+      }
+      const folderWatcher = workspace.createFileSystemWatcher(
+        new RelativePattern(folder, folderPattern),
+      );
+      // Only folders that can hold reports are watched, and one that was replaced can bring
+      // a different report with the same name, so they are all loaded again
       folderWatcher.onDidCreate(async ({ fsPath }) => {
         const stats = await fs.stat(fsPath).catch(() => undefined); // it may be gone
-        if (stats?.isDirectory()) findNewReportsSoon();
+        if (stats?.isDirectory()) refreshSoon();
       });
       const refreshIfReportIn = ({ fsPath }: Uri) => {
         const isInside = (report: string) =>
@@ -162,16 +167,6 @@ export async function activate(
   function disposeWatchers() {
     for (const watcher of watchers) watcher.dispose();
     watchers = [];
-  }
-
-  async function findNewReports() {
-    // A running refresh may have searched before the new folder was there
-    await lastRefresh;
-    const { searchCriteria } = extensionConfiguration;
-    for (const folder of workspace.workspaceFolders ?? []) {
-      const found = await findReports(folder, searchCriteria);
-      if (found.some((report) => !reports.includes(report))) return refresh();
-    }
   }
 
   function log(message: string) {
