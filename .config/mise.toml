@@ -8,7 +8,7 @@
 # JS tooling (eslint, prettier, tsc, test runners) stays in package.json and
 # the lockfile; node_modules/.bin is put on PATH so hk runs those versions.
 [tools]
-node = "24.24.0"
+node = "26.15.1"
 hk = "2.19.0"
 
 [env]
