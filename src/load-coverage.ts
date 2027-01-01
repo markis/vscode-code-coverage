@@ -193,5 +193,7 @@ export function reportFoldersPattern(
     dirs.push(dirs.length ? `${dirs[dirs.length - 1]}/${segment}` : segment);
   }
   if (!dirs.length) return undefined;
-  return dirs.length === 1 ? dirs[0] : `{${dirs.join(",")}}`;
+  // Braces even around one folder, because a plain path gets a watcher of its own, which
+  // stops working on some systems when the folder is moved away
+  return `{${dirs.join(",")}}`;
 }

@@ -207,14 +207,17 @@ suite("searchExclude", () => {
 
 suite("reportFoldersPattern", () => {
   test("watches the folders up to the first glob", () => {
-    assert.strictEqual(reportFoldersPattern("coverage/lcov*.info"), "coverage");
+    assert.strictEqual(
+      reportFoldersPattern("coverage/lcov*.info"),
+      "{coverage}",
+    );
     assert.strictEqual(
       reportFoldersPattern("coverage/lcov/*.info"),
       "{coverage,coverage/lcov}",
     );
     assert.strictEqual(
       reportFoldersPattern("out/**/coverage/lcov.info"),
-      "out",
+      "{out}",
     );
   });
 
