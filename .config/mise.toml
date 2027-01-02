@@ -7,6 +7,9 @@
 #
 # JS tooling (eslint, prettier, tsc, test runners) stays in package.json and
 # the lockfile; node_modules/.bin is put on PATH so hk runs those versions.
+# hk 2.20.0 is signed from main; mise >= 2027.1.1 verifies that identity.
+min_version = "2027.1.1"
+
 [tools]
 node = "26.15.1"
 hk = "2.20.0"
